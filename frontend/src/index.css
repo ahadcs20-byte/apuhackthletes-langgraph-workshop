@@ -1,0 +1,137 @@
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─── Base ───────────────────────────────────────────────── */
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html { font-size: 14px; scroll-behavior: smooth; }
+
+  body {
+    @apply bg-canvas text-ink-900 font-sans antialiased;
+    min-height: 100dvh;
+  }
+
+  ::-webkit-scrollbar        { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track  { background: transparent; }
+  ::-webkit-scrollbar-thumb  { @apply bg-ink-100 rounded-full; }
+  ::-webkit-scrollbar-thumb:hover { @apply bg-ink-200; }
+
+  ::selection { background: rgba(0,82,204,0.15); }
+}
+
+/* ─── Components ─────────────────────────────────────────── */
+@layer components {
+
+  /* ── Sidebar nav item ───────────────────────────────── */
+  .nav-item {
+    @apply flex items-center gap-3 w-full px-3 py-2 rounded-lg text-[13px] font-medium
+           text-white/50 hover:text-white hover:bg-white/[0.06]
+           transition-colors duration-150 cursor-pointer select-none;
+    position: relative;
+  }
+  .nav-item.active {
+    @apply text-white bg-white/[0.10];
+  }
+  .nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 20%; bottom: 20%;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: #0052CC;
+  }
+
+  /* ── Primary button ─────────────────────────────────── */
+  .btn-primary {
+    @apply inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-semibold
+           text-white bg-blue-600 hover:bg-blue-700
+           transition-colors duration-150 select-none cursor-pointer;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+  }
+  .btn-primary:disabled { @apply opacity-40 pointer-events-none; }
+
+  /* ── Ghost button ───────────────────────────────────── */
+  .btn-ghost {
+    @apply inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] font-medium
+           text-ink-500 border border-ink-100 bg-surface hover:bg-canvas hover:text-ink-800
+           hover:border-ink-200 transition-all duration-150 cursor-pointer select-none;
+  }
+
+  /* ── Card surface ───────────────────────────────────── */
+  .card {
+    @apply bg-surface rounded-xl border border-ink-100;
+    box-shadow: 0 1px 3px rgba(13,17,23,0.06);
+  }
+
+  /* ── Form input ─────────────────────────────────────── */
+  .input-field {
+    @apply w-full rounded-lg border border-ink-100 bg-surface px-3 py-2
+           text-[13px] text-ink-900 placeholder-ink-300 outline-none
+           transition-all duration-150;
+  }
+  .input-field:focus {
+    @apply border-blue-600;
+    box-shadow: 0 0 0 3px rgba(0,82,204,0.12);
+  }
+
+  /* ── Badge ──────────────────────────────────────────── */
+  .badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold uppercase tracking-wide;
+  }
+  .badge-blue    { @apply badge bg-blue-50 text-blue-600 border border-blue-100; }
+  .badge-green   { @apply badge bg-emerald-50 text-emerald-700 border border-emerald-100; }
+  .badge-amber   { @apply badge bg-amber-50 text-amber-700 border border-amber-100; }
+  .badge-neutral { @apply badge bg-ink-50 text-ink-500 border border-ink-100; }
+  .badge-red     { @apply badge bg-red-50 text-red-700 border border-red-100; }
+
+  /* ── Divider ────────────────────────────────────────── */
+  .divider { border-top: 1px solid #DDE1E9; }
+
+  /* ── Step item (workflow) ───────────────────────────── */
+  .step-item {
+    @apply flex items-start gap-3 py-2.5;
+  }
+  .step-dot {
+    @apply w-5 h-5 rounded-full border-2 border-ink-100 bg-surface flex items-center justify-center shrink-0 mt-0.5;
+  }
+  .step-dot.done  { @apply border-status-success bg-status-success; }
+  .step-dot.active { @apply border-blue-600 bg-blue-600; }
+
+  /* ── Typing dots ────────────────────────────────────── */
+  .typing-dot {
+    @apply w-1.5 h-1.5 rounded-full bg-ink-300;
+    animation: typingBounce 1.2s ease-in-out infinite;
+  }
+  .typing-dot:nth-child(2) { animation-delay: 0.18s; }
+  .typing-dot:nth-child(3) { animation-delay: 0.36s; }
+}
+
+/* ─── Utilities ──────────────────────────────────────────── */
+@layer utilities {
+  .scrollbar-hide { scrollbar-width: none; -ms-overflow-style: none; }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+  .no-tap { -webkit-tap-highlight-color: transparent; }
+  .font-mono { font-family: 'JetBrains Mono', monospace; }
+}
+
+/* ─── Keyframes ──────────────────────────────────────────── */
+@keyframes typingBounce {
+  0%, 60%, 100% { transform: translateY(0);    opacity: 0.3; }
+  30%           { transform: translateY(-4px); opacity: 1; }
+}
+
+@keyframes shimmer {
+  from { background-position: -600px 0; }
+  to   { background-position:  600px 0; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #EEF1F6 25%, #E4E8EF 50%, #EEF1F6 75%);
+  background-size: 600px 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: 6px;
+}
