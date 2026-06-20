@@ -32,12 +32,18 @@ def run(state: AgentState) -> dict:
 
     combined_files = "\n\n---\n\n".join(file_texts) if file_texts else ""
     user_content   = f"User message:\n{user_message}"
+    
+    vault_memories = state.get("vault_memories", "")
+    if vault_memories:
+        user_content += f"\n\nPersistent User Memories (use as background context):\n{vault_memories}"
+        
     if combined_files:
         user_content += f"\n\nUploaded file content:\n{combined_files[:6000]}"  # cap to avoid token limits
 
     try:
+        model = state.get("model", _MODEL)
         resp = _client.chat.completions.create(
-            model=_MODEL,
+            model=model,
             messages=[
                 {"role": "system",  "content": _SYSTEM},
                 {"role": "user",    "content": user_content},

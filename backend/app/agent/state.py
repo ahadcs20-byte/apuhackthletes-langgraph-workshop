@@ -18,6 +18,7 @@ class AgentState(TypedDict):
     brief:         str                           # extracted assignment brief
     rubric:        str                           # extracted rubric / criteria
     file_texts:    Annotated[list[str], operator.add]  # text from uploaded files
+    vault_memories: str                          # user memories injected from DB
 
     # ── Intermediate outputs ─────────────────────────
     themes:        list[str]                     # research themes identified
@@ -28,7 +29,15 @@ class AgentState(TypedDict):
     # ── Export artifacts ─────────────────────────────
     docx_path:     str                           # path to generated .docx
     pptx_path:     str                           # path to generated .pptx
+    export_format: str                           # "doc", "slides", "both", "none"
+
+    # ── Agent config overrides ────────────────────────
+    model:         str                           # LLM model override
+    search_limit:  int                           # max web results
+    search_enabled: bool                         # web search on/off
+    search_results: list[dict]                   # fetched web results
 
     # ── Routing ──────────────────────────────────────
     next_node:     str                           # name of next node to execute
     messages:      Annotated[list[str], operator.add]  # chat history (streamed to client)
+

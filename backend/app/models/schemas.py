@@ -9,6 +9,12 @@ from datetime import datetime
 class ChatRequest(BaseModel):
     message:    str    = Field(..., min_length=1, description="User message text")
     session_id: str    = Field(..., description="Anonymous session identifier")
+    model:      str | None = Field(default=None, description="Groq model override")
+    memory_limit: int | None = Field(default=8, description="Chat memory limit")
+    memory_truncate: int | None = Field(default=900, description="Chat memory character crop limit")
+    search_limit: int | None = Field(default=4, description="Web search results limit")
+    search_enabled: bool | None = Field(default=True, description="Web search toggle")
+
 
 
 class UploadResponse(BaseModel):

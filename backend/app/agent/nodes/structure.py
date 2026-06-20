@@ -29,10 +29,15 @@ def run(state: AgentState) -> dict:
         f"Rubric:\n{rubric or 'None provided'}\n\n"
         f"Research themes:\n" + "\n".join(f"- {t}" for t in themes)
     )
+    
+    vault_memories = state.get("vault_memories", "")
+    if vault_memories:
+        user_content += f"\n\nPersistent User Memories (use as background context):\n{vault_memories}"
 
     try:
+        model = state.get("model", _MODEL)
         resp = _client.chat.completions.create(
-            model=_MODEL,
+            model=model,
             messages=[
                 {"role": "system", "content": _SYSTEM},
                 {"role": "user",   "content": user_content},

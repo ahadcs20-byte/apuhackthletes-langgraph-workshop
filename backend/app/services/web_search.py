@@ -15,28 +15,43 @@ class _DuckParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.results: list[dict[str, str]] = []
-        self._href = ""
-        self._text_parts: list[str] = []
-        self._in_result = False
+        self._current: dict[str, str] = {}
+        self._in_title = False
+        self._in_snippet = False
+        self._title_parts: list[str] = []
+        self._snippet_parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = dict(attrs)
-        if tag == "a" and "result__a" in (attr.get("class") or ""):
-            self._href = attr.get("href") or ""
-            self._text_parts = []
-            self._in_result = True
+        cls = attr.get("class") or ""
+        if tag == "a" and "result__a" in cls:
+            self._current = {"url": attr.get("href") or ""}
+            self._title_parts = []
+            self._in_title = True
+        elif (tag == "a" or tag == "div") and "result__snippet" in cls:
+            self._snippet_parts = []
+            self._in_snippet = True
 
     def handle_data(self, data: str) -> None:
-        if self._in_result:
-            self._text_parts.append(data)
+        if self._in_title:
+            self._title_parts.append(data)
+        elif self._in_snippet:
+            self._snippet_parts.append(data)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "a" and self._in_result:
-            title = " ".join(" ".join(self._text_parts).split())
-            url = _clean_url(self._href)
+        if tag == "a" and self._in_title:
+            self._current["title"] = " ".join(" ".join(self._title_parts).split())
+            self._in_title = False
+        elif (tag == "a" or tag == "div") and self._in_snippet:
+            self._current["snippet"] = " ".join(" ".join(self._snippet_parts).split())
+            self._in_snippet = False
+            url = _clean_url(self._current.get("url", ""))
+            title = self._current.get("title", "")
+            snippet = self._current.get("snippet", "")
             if title and url:
-                self.results.append({"title": title, "url": url})
-            self._in_result = False
+                self.results.append({"title": title, "url": url, "snippet": snippet})
+            self._current = {}
+
 
 
 def _clean_url(href: str) -> str:

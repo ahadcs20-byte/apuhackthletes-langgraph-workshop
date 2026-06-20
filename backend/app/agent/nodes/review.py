@@ -43,8 +43,9 @@ def run(state: AgentState) -> dict:
     )
 
     try:
+        model = state.get("model", _MODEL)
         resp = _client.chat.completions.create(
-            model=_MODEL,
+            model=model,
             messages=[
                 {"role": "system", "content": _SYSTEM},
                 {"role": "user",   "content": user_content},

@@ -1,14 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence } from 'framer-motion'
-import { Check, FileText, Paperclip, Send, Sparkles, UploadCloud, X } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  Check, FileText, Paperclip, Send, Sparkles, X, UploadCloud,
+  Trash2, Network, GitBranch, BrainCircuit,
+  Plus, ChevronRight, PanelRightClose, PanelRightOpen,
+} from 'lucide-react'
 import MessageBubble, { type Message, TypingIndicator } from './MessageBubble'
 import ExportPanel from './ExportPanel'
-import { streamChat, type ChatSummary, type SessionInfo, uploadFiles } from '../services/api'
+import MindMap from './MindMap'
+import ConfirmModal from './ConfirmModal'
+import FilePreviewModal from './FilePreviewModal'
+import { ReactFlowProvider } from '@xyflow/react'
+import {
+  streamChat,
+  type ChatSummary,
+  type SessionInfo,
+  type AgentChoice,
+  type AgentAction,
+  type MemoryInfo,
+  uploadFiles,
+  deleteUpload,
+  branchSession,
+  addMemory,
+  deleteMemory,
+  type ChatConfig,
+  type UploadedResource,
+} from '../services/api'
 
 const WELCOME: Message = {
   id: 'welcome',
   role: 'assistant',
-  content: "Hi! I'm your AI assignment helper.\n\nAttach your brief, rubric, or draft, add instructions in the message box, then send when you're ready.",
+  content: "Hi! I'm your AI assignment helper.\n\nAttach your brief, rubric, or any reference files, describe your assignment, and I'll guide you through the process step-by-step.",
   timestamp: new Date(),
 }
 
@@ -19,38 +41,50 @@ type StageName = typeof STAGES[number]
 type StageStatus = 'pending' | 'active' | 'done'
 
 const STAGE_LABELS: Record<StageName, string> = {
-  intake: 'Intake',
-  research: 'Research',
-  structure: 'Structure',
-  draft: 'Draft',
-  review: 'Review',
-  export: 'Export',
+  intake: 'Intake', research: 'Research', structure: 'Structure',
+  draft: 'Draft', review: 'Review', export: 'Export',
+}
+
+const STAGE_ICONS: Record<StageName, string> = {
+  intake: '📋', research: '🔍', structure: '🗂️', draft: '✍️', review: '✅', export: '📦',
 }
 
 interface Props {
   session: SessionInfo
   onSessionUpdated: () => void
+  onBranchComplete: (newSessionId: string) => void
+  config: ChatConfig
 }
 
 function toMessages(session: SessionInfo): Message[] {
   if (session.messages.length === 0) return [WELCOME]
-  return session.messages.map(message => ({
-    id: String(message.id),
-    role: message.role,
-    content: message.content,
-    timestamp: new Date(message.created_at),
+  return session.messages.map(m => ({
+    id: String(m.id),
+    role: m.role,
+    content: m.content,
+    timestamp: new Date(m.created_at),
+    attachments: m.role === 'user' ? parseAttachedFiles(m.content) : undefined,
   }))
 }
 
+function parseAttachedFiles(content: string): string[] | undefined {
+  const match = content.match(/(?:^|\n\n)Attached files?:\s*([^\n]+)/i)
+  if (!match) return undefined
+  return match[1].split(',').map(name => name.trim()).filter(Boolean)
+}
+
 function stageStatuses(activeStage: StageName | null, finished: boolean): Record<StageName, StageStatus> {
-  const activeIndex = activeStage ? STAGES.indexOf(activeStage) : -1
-  return STAGES.reduce((acc, stage, index) => {
-    acc[stage] = finished || index < activeIndex ? 'done' : index === activeIndex ? 'active' : 'pending'
+  const idx = activeStage ? STAGES.indexOf(activeStage) : -1
+  return STAGES.reduce((acc, stage, i) => {
+    acc[stage] = finished || i < idx ? 'done' : i === idx ? 'active' : 'pending'
     return acc
   }, {} as Record<StageName, StageStatus>)
 }
 
-export default function ChatWindow({ session, onSessionUpdated }: Props) {
+export default function ChatWindow({ session, onSessionUpdated, onBranchComplete, config }: Props) {
+  // Prevent useEffect from overwriting locally-added messages that haven't hit the DB yet
+  const localOnlyIdsRef = useRef<Set<string>>(new Set())
+
   const [messages, setMessages] = useState<Message[]>(() => toMessages(session))
   const [input, setInput] = useState('')
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
@@ -59,22 +93,121 @@ export default function ChatWindow({ session, onSessionUpdated }: Props) {
   const [activeStage, setActiveStage] = useState<StageName | null>(null)
   const [pipelineDone, setPipelineDone] = useState(false)
   const [error, setError] = useState('')
+  const [isDragging, setIsDragging] = useState(false)
+  const [previewFile, setPreviewFile] = useState<UploadedResource | null>(null)
+  const [showMindmap, setShowMindmap] = useState(false)
+  const [fullMindmap, setFullMindmap] = useState(false)
+  const [memories, setMemories] = useState<MemoryInfo[]>(session.memories || [])
+  const [newMemory, setNewMemory] = useState('')
+  const [isBranching, setIsBranching] = useState(false)
+  const [workspaceOpen, setWorkspaceOpen] = useState(true)
+
+  // Confirm modal state
+  const [confirmModal, setConfirmModal] = useState<{
+    open: boolean; title: string; message: string; danger?: boolean;
+    confirmLabel?: string; onConfirm: () => void
+  }>({ open: false, title: '', message: '', onConfirm: () => { } })
+  const closeModal = () => setConfirmModal(prev => ({ ...prev, open: false }))
+  const openConfirm = (opts: Omit<typeof confirmModal, 'open'>) =>
+    setConfirmModal({ ...opts, open: true })
+
   const bottomRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
+  const streamTimersRef = useRef<Set<number>>(new Set())
 
   const canExport = session.has_doc || session.has_pptx
   const showPipeline = activeStage !== null || pipelineDone
   const statuses = useMemo(() => stageStatuses(activeStage, pipelineDone), [activeStage, pipelineDone])
+  const workspaceVersion = `${session.updated_at}-${session.uploads.length}-${session.memories?.length ?? 0}-${session.outline.length}-${session.review.length}`
 
+  // Sync messages from DB, preserving local-only transient messages
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, typing, pendingFiles])
+    setMessages(prev => {
+      const dbMsgs = toMessages(session)
+      const localOnly = prev.filter(m => localOnlyIdsRef.current.has(m.id))
+      if (session.messages.length > 0) {
+        localOnlyIdsRef.current.clear()
+        return dbMsgs
+      }
+      return [...dbMsgs, ...localOnly]
+    })
+    // Always sync memory vault from server
+    setMemories(session.memories || [])
+  }, [session])
 
-  useEffect(() => {
-    return () => cleanupRef.current?.()
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, typing])
+  useEffect(() => () => {
+    cleanupRef.current?.()
+    streamTimersRef.current.forEach(timer => window.clearInterval(timer))
+    streamTimersRef.current.clear()
   }, [])
+
+  // Drag & drop
+  const handleDragOver = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(true) }
+  const handleDragLeave = () => setIsDragging(false)
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault(); setIsDragging(false)
+    if (!e.dataTransfer.files?.length) return
+    addPendingFiles(e.dataTransfer.files)
+  }
+
+  const handleDeleteResource = (path: string) => {
+    openConfirm({
+      title: 'Remove File',
+      message: 'Remove this file from the session context? This cannot be undone.',
+      danger: true,
+      confirmLabel: 'Remove',
+      onConfirm: async () => {
+        closeModal()
+        try { await deleteUpload(session.session_id, path); await onSessionUpdated() }
+        catch (err) { setError(err instanceof Error ? err.message : 'Delete failed') }
+      },
+    })
+  }
+
+  const handleAddMemory = async () => {
+    if (!newMemory.trim()) return
+    try {
+      const mem = await addMemory(session.session_id, newMemory.trim())
+      setMemories(prev => [mem, ...prev])
+      setNewMemory('')
+      await onSessionUpdated()
+    } catch {
+      setError('Failed to save memory.')
+    }
+  }
+
+  const handleDeleteMemory = async (id: number) => {
+    try {
+      await deleteMemory(session.session_id, id)
+      setMemories(prev => prev.filter(m => m.id !== id))
+      await onSessionUpdated()
+    } catch {
+      setError('Failed to delete memory.')
+    }
+  }
+
+  const handleBranch = () => {
+    openConfirm({
+      title: 'Branch Chat',
+      message: `Create a new sub-session branched from "${session.label}"? It will inherit all context, uploads, and memories.`,
+      confirmLabel: 'Create Branch',
+      onConfirm: async () => {
+        closeModal()
+        setIsBranching(true)
+        try {
+          const newSession = await branchSession(session.session_id, `${session.label} (Branch)`)
+          await onBranchComplete(newSession.session_id)
+        } catch {
+          setError('Failed to branch session.')
+        } finally {
+          setIsBranching(false)
+        }
+      },
+    })
+  }
 
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value)
@@ -83,56 +216,159 @@ export default function ChatWindow({ session, onSessionUpdated }: Props) {
   }
 
   const addPendingFiles = (files: FileList | null) => {
-    if (!files || files.length === 0) return
+    if (!files?.length) return
     setPendingFiles(prev => [...prev, ...Array.from(files)])
     if (fileRef.current) fileRef.current.value = ''
   }
 
-  const removePendingFile = (index: number) => {
+  const removePendingFile = (index: number) =>
     setPendingFiles(prev => prev.filter((_, i) => i !== index))
-  }
 
   const handleDone = async (summary: ChatSummary) => {
     setTyping(false)
-    if (summary.mode === 'answer') {
-      await onSessionUpdated()
-      return
+    if (summary.mode !== 'choice') {
+      setPipelineDone(true)
+      if (summary.mode !== 'answer') setActiveStage('export')
     }
-    setPipelineDone(true)
-    setActiveStage('export')
-    setMessages(prev => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: [
-          summary.outline ? `Outline:\n${summary.outline}` : '',
-          summary.review ? `Review:\n${summary.review}` : '',
-          summary.has_doc || summary.has_pptx ? 'Deliverables are ready in the export panel.' : '',
-        ].filter(Boolean).join('\n\n') || 'Done.',
-        timestamp: new Date(),
-      },
-    ])
     await onSessionUpdated()
+    window.setTimeout(() => onSessionUpdated(), 5000)
+  }
+
+  // ── Send ─────────────────────────────────────────────────────────────────────
+  const sendRaw = (text: string, attachmentNames: string[] = []) => {
+    cleanupRef.current?.()
+    setError('')
+
+    const textToSend = (attachmentNames.length > 0 && !text.startsWith('__choice__:'))
+      ? `${text}\n\nAttached files: ${attachmentNames.join(', ')}`.trim()
+      : text
+
+    if (textToSend && !textToSend.startsWith('__choice__:')) {
+      const msgId = crypto.randomUUID()
+      localOnlyIdsRef.current.add(msgId)
+      setMessages(prev => [...prev, {
+        id: msgId,
+        role: 'user',
+        content: textToSend,
+        timestamp: new Date(),
+        attachments: attachmentNames.length > 0 ? attachmentNames : undefined,
+      }])
+    }
+
+    setTyping(true)
+    let assistantId = ''
+    let queuedText = ''
+    let streamTimer: number | null = null
+
+    const appendAssistantText = (text: string) => {
+      if (!text) return
+      setMessages(prev => {
+        if (!assistantId) {
+          assistantId = crypto.randomUUID()
+          return [...prev, { id: assistantId, role: 'assistant', content: text, timestamp: new Date() }]
+        }
+        return prev.map(m => m.id === assistantId ? { ...m, content: m.content + text } : m)
+      })
+    }
+
+    const stopVisualStream = () => {
+      if (streamTimer !== null) {
+        window.clearInterval(streamTimer)
+        streamTimersRef.current.delete(streamTimer)
+        streamTimer = null
+      }
+    }
+
+    const flushQueuedText = (all = false) => {
+      if (!queuedText) {
+        stopVisualStream()
+        return
+      }
+      const take = all ? queuedText.length : Math.min(queuedText.length, queuedText.startsWith('\n') ? 1 : 4)
+      appendAssistantText(queuedText.slice(0, take))
+      queuedText = queuedText.slice(take)
+      if (!queuedText) stopVisualStream()
+    }
+
+    const queueAssistantText = (text: string) => {
+      queuedText += text
+      if (streamTimer === null) {
+        streamTimer = window.setInterval(() => flushQueuedText(false), 16)
+        streamTimersRef.current.add(streamTimer)
+      }
+    }
+
+    const abortStream = streamChat(
+      textToSend,
+      session.session_id,
+      chunk => queueAssistantText(chunk),
+      summary => {
+        cleanupRef.current = null
+        flushQueuedText(true)
+        handleDone(summary)
+      },
+      err => {
+        cleanupRef.current = null
+        flushQueuedText(true)
+        setTyping(false)
+        setError(err instanceof Error ? err.message : 'Chat request failed')
+      },
+      stage => { if (STAGES.includes(stage as StageName)) setActiveStage(stage as StageName) },
+      config,
+      (choice: AgentChoice) => {
+        setMessages(prev => [...prev, {
+          id: crypto.randomUUID(), role: 'choice', content: '', timestamp: new Date(), choice,
+        }])
+      },
+      (action: AgentAction) => {
+        setMessages(prev => {
+          if (!assistantId) {
+            assistantId = crypto.randomUUID()
+            return [...prev, { id: assistantId, role: 'assistant', content: '', timestamp: new Date(), actions: [action] }]
+          }
+          return prev.map(m => {
+            if (m.id !== assistantId) return m
+            const prevActions = m.actions || []
+            const existingIdx = prevActions.findIndex(a => a.id === action.id)
+            if (existingIdx >= 0) {
+              const newActions = [...prevActions]
+              newActions[existingIdx] = action
+              return { ...m, actions: newActions }
+            }
+            return { ...m, actions: [...prevActions, action] }
+          })
+        })
+      },
+    )
+    cleanupRef.current = () => {
+      stopVisualStream()
+      abortStream()
+    }
+  }
+
+  const handleChoiceSelect = (choiceId: string, value: string) => {
+    setPipelineDone(false)
+    setActiveStage(null)
+    sendRaw(`__choice__:${choiceId}:${value}`)
   }
 
   const sendMessage = async () => {
     const text = input.trim()
     if ((!text && pendingFiles.length === 0) || typing || uploading) return
 
-    cleanupRef.current?.()
-    setError('')
+    const filesToUpload = [...pendingFiles]
+    const attachmentNames = filesToUpload.map(f => f.name)
+    setPendingFiles([])
+    setInput('')
+    if (textRef.current) textRef.current.style.height = 'auto'
     setPipelineDone(false)
     setActiveStage(null)
 
-    const filesToUpload = pendingFiles
-    setPendingFiles([])
-
+    // Upload files first
     if (filesToUpload.length > 0) {
       setUploading(true)
       try {
-        await uploadFiles(filesToUpload, session.session_id)
-        await onSessionUpdated()
+        await uploadFiles(filesToUpload, session.session_id, !text)
       } catch (err) {
         setPendingFiles(filesToUpload)
         setError(err instanceof Error ? err.message : 'Upload failed')
@@ -142,108 +378,178 @@ export default function ChatWindow({ session, onSessionUpdated }: Props) {
       setUploading(false)
     }
 
+    // Files only (no text) — show local bubbles immediately, refresh session in background
     if (!text) {
+      const userMsgId = crypto.randomUUID()
+      const asstMsgId = crypto.randomUUID()
+      localOnlyIdsRef.current.add(userMsgId)
+      localOnlyIdsRef.current.add(asstMsgId)
       setMessages(prev => [
         ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          content: 'Files are attached to this session. Add your instructions when you are ready and I will use them.',
-          timestamp: new Date(),
-        },
+        { id: userMsgId, role: 'user', content: '', timestamp: new Date(), attachments: attachmentNames },
+        { id: asstMsgId, role: 'assistant', content: "Files attached! Add your instructions when you're ready.", timestamp: new Date() },
       ])
+      await onSessionUpdated()
       return
     }
+    // With text — refresh session after upload to update uploads list in sidebar
+    if (filesToUpload.length > 0) await onSessionUpdated()
 
-    const attachmentNote = filesToUpload.length > 0
-      ? `\n\nAttached files: ${filesToUpload.map(file => file.name).join(', ')}`
-      : ''
-    const userMsg: Message = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: `${text}${attachmentNote}`,
-      timestamp: new Date(),
-    }
-    setMessages(prev => [...prev, userMsg])
-    setInput('')
-    if (textRef.current) textRef.current.style.height = 'auto'
-
-    setTyping(true)
-    let assistantId = ''
-    cleanupRef.current = streamChat(
-      text,
-      session.session_id,
-      chunk => {
-        setMessages(prev => {
-          if (!assistantId) {
-            assistantId = crypto.randomUUID()
-            return [...prev, {
-              id: assistantId,
-              role: 'assistant',
-              content: chunk,
-              timestamp: new Date(),
-            }]
-          }
-          return prev.map(message =>
-            message.id === assistantId
-              ? { ...message, content: `${message.content}\n${chunk}` }
-              : message,
-          )
-        })
-      },
-      summary => {
-        cleanupRef.current = null
-        handleDone(summary)
-      },
-      err => {
-        cleanupRef.current = null
-        setTyping(false)
-        setError(err instanceof Error ? err.message : 'Chat request failed')
-      },
-      stage => {
-        if (STAGES.includes(stage as StageName)) {
-          setActiveStage(stage as StageName)
-        }
-      },
-    )
+    sendRaw(text, attachmentNames)
   }
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      sendMessage()
-    }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
   }
 
   return (
-    <div className="flex flex-1 overflow-hidden bg-canvas">
+    <div
+      className="flex flex-1 overflow-hidden bg-canvas relative"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDragging && (
+        <div className="absolute inset-0 bg-amber-500/10 backdrop-blur-[2px] border-2 border-dashed border-amber-400 z-50 flex flex-col items-center justify-center pointer-events-none">
+          <UploadCloud size={48} className="text-amber-500 animate-bounce mb-2" />
+          <p className="text-sm font-semibold text-amber-700">Drop files here to upload</p>
+          <p className="text-xs text-amber-500">PDF, DOCX, CSV, TXT supported</p>
+        </div>
+      )}
+
+      {/* Confirm modal */}
+      <ConfirmModal
+        open={confirmModal.open}
+        title={confirmModal.title}
+        message={confirmModal.message}
+        danger={confirmModal.danger}
+        confirmLabel={confirmModal.confirmLabel}
+        onConfirm={confirmModal.onConfirm}
+        onCancel={closeModal}
+      />
+
+      {/* File Preview modal */}
+      <FilePreviewModal
+        file={previewFile}
+        sessionId={session.session_id}
+        onClose={() => setPreviewFile(null)}
+      />
+
+      {/* Fullscreen MindMap */}
+      {fullMindmap && (
+        <div className="fixed inset-0 z-[100] bg-canvas flex flex-col">
+          <header className="flex items-center justify-between px-6 py-4 bg-white border-b border-ink-100 shadow-sm shrink-0">
+            <div className="flex items-center gap-2">
+              <Network className="text-amber-500" size={18} />
+              <h2 className="font-semibold text-ink-900">Knowledge Graph</h2>
+            </div>
+            <button onClick={() => setFullMindmap(false)} className="btn-ghost">Close Fullscreen</button>
+          </header>
+          <div className="flex-1">
+            <ReactFlowProvider>
+              <MindMap
+                key={`full-${session.session_id}-${workspaceVersion}`}
+                sessionId={session.session_id}
+                isFullscreen
+                onToggleFullscreen={() => setFullMindmap(false)}
+              />
+            </ReactFlowProvider>
+          </div>
+        </div>
+      )}
+
+      {/* Main chat column */}
       <div className="flex flex-1 flex-col overflow-hidden border-r border-ink-100 bg-canvas">
-        <header className="flex items-center justify-between px-6 py-4 border-b border-ink-100 bg-white shrink-0 shadow-sm">
+        {/* Header */}
+        <header className="flex items-center justify-between px-6 py-3.5 border-b border-ink-100 bg-white shrink-0 shadow-sm">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
             <h1 className="font-semibold text-sm text-ink-900 truncate">{session.label}</h1>
-            <span className="badge-green text-[10px] shrink-0">Active</span>
+            {session.parent_session_id && (
+              <span className="badge-amber text-[10px] shrink-0 flex items-center gap-1">
+                <GitBranch size={9} /> Branched
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
-            <Sparkles size={13} className="text-blue-600" />
-            <span className="text-2xs font-semibold text-ink-400 uppercase tracking-wider">Powered by Groq</span>
+            <button onClick={handleBranch} disabled={isBranching || messages.length <= 1}
+              className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-1 rounded-lg transition-colors disabled:opacity-50">
+              <GitBranch size={11} />
+              {isBranching ? 'Branching…' : 'Branch'}
+            </button>
+            <div className="flex items-center gap-1.5 border-l border-ink-100 pl-2.5">
+              <Sparkles size={12} className="text-amber-500" />
+              <span className="text-[10px] font-semibold text-ink-400 uppercase tracking-wider">Groq</span>
+            </div>
+            <button
+              onClick={() => setWorkspaceOpen(p => !p)}
+              title={workspaceOpen ? 'Collapse workspace' : 'Expand workspace'}
+              className="p-1.5 rounded-lg text-ink-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+            >
+              {workspaceOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+            </button>
           </div>
         </header>
 
+        {/* Messages */}
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6 scrollbar-hide">
-          {messages.map(m => <MessageBubble key={m.id} message={m} />)}
+          {messages.map(m => (
+            <MessageBubble key={m.id} message={m} onChoiceSelect={handleChoiceSelect} />
+          ))}
           <AnimatePresence>{typing && <TypingIndicator />}</AnimatePresence>
           <div ref={bottomRef} />
         </div>
 
+        {/* Pipeline sticky bar above input */}
+        <AnimatePresence>
+          {showPipeline && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden shrink-0"
+            >
+              <div className="px-6 pt-2 pb-1 bg-white border-t border-ink-100">
+                <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide">
+                  {STAGES.map((stage, i) => {
+                    const status = statuses[stage]
+                    return (
+                      <div key={stage} className="flex items-center gap-1 shrink-0">
+                        <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-semibold transition-all duration-300 ${status === 'done'
+                          ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                          : status === 'active'
+                            ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/40 scale-105'
+                            : 'bg-ink-50 text-ink-400 border border-ink-100'
+                          }`}>
+                          {status === 'done' ? <Check size={9} strokeWidth={3} /> : <span>{STAGE_ICONS[stage]}</span>}
+                          <span>{STAGE_LABELS[stage]}</span>
+                          {status === 'active' && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                          )}
+                        </div>
+                        {i < STAGES.length - 1 && (
+                          <ChevronRight size={10} className={`shrink-0 ${statuses[STAGES[i + 1]] !== 'pending' ? 'text-amber-400' : 'text-ink-200'
+                            }`} />
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Input bar */}
         <div className="px-6 pb-4 pt-3 border-t border-ink-100 bg-white shrink-0 shadow-lg">
           {pendingFiles.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-2">
-              {pendingFiles.map((file, index) => (
-                <span key={`${file.name}-${index}`} className="inline-flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1 text-[11px] text-blue-700 max-w-full">
+              {pendingFiles.map((file, i) => (
+                <span key={`${file.name}-${i}`} className="inline-flex items-center gap-2 rounded-lg border border-amber-100 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-700 max-w-full">
                   <FileText size={12} className="shrink-0" />
                   <span className="truncate max-w-56">{file.name}</span>
-                  <button onClick={() => removePendingFile(index)} className="text-blue-500 hover:text-red-600">
+                  <button onClick={() => removePendingFile(i)} className="text-amber-500 hover:text-red-600">
                     <X size={12} />
                   </button>
                 </span>
@@ -251,132 +557,172 @@ export default function ChatWindow({ session, onSessionUpdated }: Props) {
             </div>
           )}
 
-          <div className="border border-ink-100 rounded-xl bg-white shadow-sm focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/12 transition-all duration-150 flex items-end gap-2 px-3 py-2">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              accept={ACCEPTED_UPLOADS}
-              className="hidden"
-              onChange={e => addPendingFiles(e.target.files)}
-            />
-            <button
-              id="btn-attach"
-              onClick={() => fileRef.current?.click()}
-              disabled={uploading}
-              className="p-2 rounded-lg transition-colors shrink-0 mb-0.5 select-none cursor-pointer text-ink-400 hover:text-ink-600 hover:bg-ink-50 disabled:opacity-40 disabled:pointer-events-none"
-              title="Attach files"
-            >
+          <div className="border border-ink-100 rounded-xl bg-white shadow-sm focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-400/12 transition-all duration-150 flex items-end gap-2 px-3 py-2">
+            <input ref={fileRef} type="file" multiple accept={ACCEPTED_UPLOADS} className="hidden"
+              onChange={e => addPendingFiles(e.target.files)} />
+            <button id="btn-attach" onClick={() => fileRef.current?.click()} disabled={uploading}
+              className="p-2 rounded-lg transition-colors shrink-0 mb-0.5 cursor-pointer text-ink-400 hover:text-amber-600 hover:bg-amber-50 disabled:opacity-40 disabled:pointer-events-none"
+              title="Attach files">
               <Paperclip size={15} />
             </button>
-
-            <textarea
-              ref={textRef}
-              id="chat-input"
-              rows={1}
-              value={input}
-              onChange={handleInput}
-              onKeyDown={onKey}
-              placeholder={pendingFiles.length > 0 ? 'Add instructions for the attached file...' : 'Describe your assignment, paste a rubric, or ask a question...'}
-              className="flex-1 resize-none bg-transparent text-sm text-ink-900 placeholder-ink-300 outline-none py-2 leading-relaxed max-h-40 scrollbar-hide"
-            />
-
-            <button
-              id="btn-send"
-              onClick={sendMessage}
+            <textarea ref={textRef} id="chat-input" rows={1} value={input} onChange={handleInput} onKeyDown={onKey}
+              placeholder={pendingFiles.length > 0 ? 'Add instructions for the attached file...' : 'Describe your assignment or ask a question...'}
+              className="flex-1 resize-none bg-transparent text-sm text-ink-900 placeholder-ink-300 outline-none py-2 leading-relaxed max-h-40 scrollbar-hide" />
+            <button id="btn-send" onClick={sendMessage}
               disabled={(!input.trim() && pendingFiles.length === 0) || typing || uploading}
-              className="btn-primary p-2 shrink-0 mb-0.5 rounded-lg flex items-center justify-center"
-              title="Send"
-            >
+              className="p-2 shrink-0 mb-0.5 rounded-lg flex items-center justify-center text-white bg-amber-500 hover:bg-amber-600 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              title="Send">
               <Send size={14} />
             </button>
           </div>
           {uploading ? (
-            <p className="text-[10px] text-blue-600 text-center mt-2.5">Attaching files...</p>
+            <p className="text-[10px] text-amber-600 text-center mt-2.5">Attaching files…</p>
           ) : error ? (
             <p className="text-[10px] text-red-600 text-center mt-2.5">{error}</p>
           ) : (
-            <p className="text-[10px] text-ink-400 text-center mt-2.5">Attach files first, add instructions, then send</p>
+            <p className="text-[10px] text-ink-400 text-center mt-2.5">Enter to send · Shift+Enter for newline · Drag files to attach</p>
           )}
         </div>
       </div>
 
-      <aside className="w-72 shrink-0 bg-white flex flex-col p-5 gap-5 overflow-y-auto scrollbar-hide shadow-sm">
-        {showPipeline && (
-          <div>
-            <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider mb-4 px-1">Task Pipeline</p>
-            <div className="space-y-1 relative">
-              <div className="absolute left-[9px] top-3 bottom-3 w-0.5 bg-ink-100 -z-0" />
-              {STAGES.map((stage, i) => (
-                <div key={stage} className="flex items-center gap-3.5 py-2 z-10 relative">
-                  <div className={`w-5 h-5 rounded-full border flex items-center justify-center text-[9px] font-mono font-bold shrink-0 ${
-                    statuses[stage] === 'done'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
-                      : statuses[stage] === 'active'
-                        ? 'bg-blue-600 border-blue-600 text-white shadow-sm shadow-blue-600/20'
-                        : 'bg-white border-ink-150 text-ink-400'
-                  }`}>
-                    {statuses[stage] === 'done' ? <Check size={10} strokeWidth={3} /> : i + 1}
-                  </div>
-                  <span className={`text-[12px] font-medium transition-colors ${
-                    statuses[stage] === 'done'
-                      ? 'text-ink-500 line-through decoration-ink-200'
-                      : statuses[stage] === 'active'
-                        ? 'text-blue-600 font-semibold'
-                        : 'text-ink-500'
-                  }`}>
-                    {STAGE_LABELS[stage]}
-                  </span>
+      {/* Right workspace panel */}
+      <AnimatePresence initial={false}>
+        {workspaceOpen && (
+          <motion.aside
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 300, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: 'easeInOut' }}
+            className="shrink-0 bg-white flex flex-col overflow-hidden shadow-sm border-l border-ink-100"
+          >
+            <div className="overflow-y-auto scrollbar-hide flex-1">
+
+              {/* Workspace header + Map toggle */}
+              <div className="px-4 py-3.5 border-b border-ink-100 flex items-center justify-between bg-surface sticky top-0 z-10">
+                <div className="flex items-center gap-2">
+                  <Network size={14} className="text-amber-500" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-ink-900">Workspace</span>
                 </div>
-              ))}
-            </div>
-            <div className="divider mt-5" />
-          </div>
-        )}
-
-        <div>
-          <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider mb-3 px-1">Session Resources</p>
-          {session.uploads.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-ink-200 bg-canvas px-3 py-5 text-center text-xs text-ink-400">
-              Attach files to build this assignment context.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {session.uploads.map(resource => (
-                <div key={`${resource.filename}-${resource.path}`} className="rounded-lg border border-ink-100 bg-white px-3 py-2 shadow-sm">
-                  <div className="flex items-center gap-2 text-xs font-medium text-ink-900">
-                    <FileText size={13} className="text-blue-600 shrink-0" />
-                    <span className="truncate">{resource.filename}</span>
-                  </div>
-                  {resource.summary && <p className="line-clamp-3 text-[11px] leading-relaxed text-ink-500 mt-1.5">{resource.summary}</p>}
+                <div className="flex items-center gap-1 bg-ink-50 p-0.5 rounded-lg border border-ink-100">
+                  <button onClick={() => setShowMindmap(false)} className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-md transition-all ${!showMindmap ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-400 hover:text-ink-600'}`}>Text</button>
+                  <button onClick={() => setShowMindmap(true)} className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-md transition-all ${showMindmap ? 'bg-white text-amber-700 shadow-sm' : 'text-ink-400 hover:text-ink-600'}`}>Map</button>
                 </div>
-              ))}
+              </div>
+
+              <div className="p-4 flex flex-col gap-4">
+                {showMindmap ? (
+                  <div className="space-y-2">
+                    <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider px-1">Knowledge Graph</p>
+                    <ReactFlowProvider>
+                      <MindMap
+                        key={`panel-${session.session_id}-${workspaceVersion}`}
+                        sessionId={session.session_id}
+                        onToggleFullscreen={() => setFullMindmap(true)}
+                      />
+                    </ReactFlowProvider>
+                  </div>
+                ) : (
+                  <>
+                    {/* Session Files */}
+                    <div>
+                      <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider mb-2 px-1">Session Files</p>
+                      {session.uploads.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-ink-200 bg-canvas px-3 py-4 text-center text-xs text-ink-400">
+                          Drag & drop or use 📎 to attach files.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {session.uploads.map(resource => {
+                            return (
+                              <div key={`${resource.filename}-${resource.path}`} className="rounded-lg border border-ink-100 bg-white px-2.5 py-2 shadow-sm group">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div
+                                    className="flex items-center gap-1.5 text-xs font-medium text-ink-900 min-w-0 flex-1 cursor-pointer"
+                                    onClick={() => setPreviewFile(resource)}
+                                  >
+                                    <FileText size={12} className="text-amber-500 shrink-0" />
+                                    <span className="truncate">{resource.filename}</span>
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <button onClick={() => handleDeleteResource(resource.path)}
+                                      className="p-0.5 hover:bg-ink-100 rounded text-ink-400 hover:text-red-600">
+                                      <Trash2 size={11} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Outline / review */}
+                    {(session.outline || session.review) && (
+                      <div className="space-y-3">
+                        <div className="divider" />
+                        {session.outline && <SideText title="Outline" content={session.outline} />}
+                        {session.review && <SideText title="Review" content={session.review} />}
+                      </div>
+                    )}
+
+                    {/* Export */}
+                    {canExport && (
+                      <>
+                        <div className="divider" />
+                        <ExportPanel
+                          sessionId={session.session_id}
+                          hasDoc={session.has_doc}
+                          hasPptx={session.has_pptx}
+                        />
+                      </>
+                    )}
+                  </>
+                )}
+
+                {/* Memory Vault */}
+                <div>
+                  <div className="divider mb-3" />
+                  <div className="flex items-center justify-between px-1 mb-2">
+                    <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                      <BrainCircuit size={11} /> Memory Vault
+                    </p>
+                    <span className="badge-amber">{memories.length}</span>
+                  </div>
+
+                  <div className="space-y-1.5 mb-2 max-h-44 overflow-y-auto pr-0.5 scrollbar-hide">
+                    {memories.length === 0 ? (
+                      <p className="text-[10px] text-ink-400 italic text-center py-2 bg-canvas rounded-lg border border-ink-100">No memories yet.</p>
+                    ) : (
+                      memories.map(m => (
+                        <div key={m.id} className="group relative rounded-lg border border-amber-100 bg-amber-50/50 p-2 text-[10px] text-ink-700 leading-relaxed">
+                          <p className="pr-5">{m.content}</p>
+                          <button onClick={() => handleDeleteMemory(m.id)} className="absolute top-1 right-1 p-1 text-ink-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="flex gap-1">
+                    <input
+                      value={newMemory}
+                      onChange={e => setNewMemory(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleAddMemory()}
+                      placeholder="Add a fact or preference..."
+                      className="flex-1 text-[10px] px-2 py-1.5 rounded-md border border-ink-200 bg-white placeholder-ink-300 focus:outline-none focus:border-amber-400"
+                    />
+                    <button onClick={handleAddMemory} disabled={!newMemory.trim()} className="p-1.5 bg-amber-100 text-amber-700 rounded-md hover:bg-amber-200 disabled:opacity-50 transition-colors">
+                      <Plus size={13} />
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-          )}
-        </div>
-
-        {(session.outline || session.review) && (
-          <div className="space-y-3">
-            <div className="divider" />
-            {session.outline && <SideText title="Outline" content={session.outline} />}
-            {session.review && <SideText title="Review" content={session.review} />}
-          </div>
+          </motion.aside>
         )}
-
-        {canExport && (
-          <>
-            <div className="divider" />
-            <ExportPanel sessionId={session.session_id} />
-          </>
-        )}
-
-        {!showPipeline && session.uploads.length === 0 && (
-          <div className="mt-auto rounded-lg border border-ink-100 bg-canvas px-3 py-3 text-xs text-ink-500">
-            <UploadCloud size={14} className="mb-2 text-ink-400" />
-            Pipeline and exports appear here after you start an agent run.
-          </div>
-        )}
-      </aside>
+      </AnimatePresence>
     </div>
   )
 }
@@ -384,8 +730,8 @@ export default function ChatWindow({ session, onSessionUpdated }: Props) {
 function SideText({ title, content }: { title: string; content: string }) {
   return (
     <div>
-      <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider mb-2 px-1">{title}</p>
-      <p className="rounded-lg border border-ink-100 bg-canvas px-3 py-2 text-[11px] leading-relaxed text-ink-600 whitespace-pre-wrap max-h-40 overflow-y-auto">
+      <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider mb-1.5 px-1">{title}</p>
+      <p className="rounded-lg border border-ink-100 bg-canvas px-3 py-2 text-[10px] leading-relaxed text-ink-600 whitespace-pre-wrap max-h-36 overflow-y-auto">
         {content}
       </p>
     </div>

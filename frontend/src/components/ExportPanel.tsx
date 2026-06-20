@@ -21,9 +21,11 @@ const EXPORTS: ExportAction[] = [
 interface Props {
   sessionId?: string
   disabled?: boolean
+  hasDoc: boolean
+  hasPptx: boolean
 }
 
-export default function ExportPanel({ sessionId, disabled = false }: Props) {
+export default function ExportPanel({ sessionId, disabled = false, hasDoc, hasPptx }: Props) {
   const [loading, setLoading] = useState<'docx' | 'pptx' | null>(null)
   const [error, setError] = useState('')
 
@@ -40,13 +42,21 @@ export default function ExportPanel({ sessionId, disabled = false }: Props) {
     }
   }
 
+  const activeExports = EXPORTS.filter(e => {
+    if (e.key === 'docx') return hasDoc
+    if (e.key === 'pptx') return hasPptx
+    return false
+  })
+
+  if (activeExports.length === 0) return null
+
   return (
     <div className="space-y-2.5">
       <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider px-1">
         Export Deliverables
       </p>
       <div className="space-y-2">
-        {EXPORTS.map(({ key, label, icon: Icon, color }) => (
+        {activeExports.map(({ key, label, icon: Icon, color }) => (
           <button
             key={key}
             onClick={() => handleExport(key)}

@@ -7,11 +7,24 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Sora', 'system-ui', 'sans-serif'],
+        sans: ['Syne', 'system-ui', 'sans-serif'],
+        serif: ['Cormorant Garamond', 'Georgia', 'serif'],
         mono: ['JetBrains Mono', 'monospace'],
       },
       colors: {
-        // ── Sidebar ──────────────────────────────────────
+        // ── Amber accent ─────────────────────────────────────
+        amber: {
+          50:  '#FEFCE8',
+          100: '#FEF9C3',
+          200: '#FEF08A',
+          300: '#FDE047',
+          400: '#FACC15',
+          500: '#C9A84C',
+          600: '#B08C30',
+          700: '#92700A',
+          800: '#713F12',
+          900: '#451A03',
+        },
         navy: {
           950: '#070C18',
           900: '#0B1120',
