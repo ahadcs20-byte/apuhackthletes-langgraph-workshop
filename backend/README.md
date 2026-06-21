@@ -1,4 +1,4 @@
-# Hackathlete Backend
+# Hackthletes Backend
 
 Intelligent assignment helper agent backend built on **FastAPI** + **LangGraph** + **Groq**.
 

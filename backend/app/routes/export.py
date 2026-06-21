@@ -33,5 +33,5 @@ async def export_file(
     return FileResponse(
         path=path,
         media_type=media_types[fmt],
-        filename=f"hackathlete_output.{fmt}",
+        filename=f"deliverable_output.{fmt}",
     )

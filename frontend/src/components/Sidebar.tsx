@@ -58,8 +58,10 @@ export default function Sidebar({
         </div>
         {!collapsed && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
-            <p className="text-[13px] font-bold text-white leading-none tracking-tight">Hackathlete</p>
-            <p className="text-[10px] text-white/30 mt-0.5 font-mono uppercase tracking-widest">AI Assistant</p>
+            <a href="/">
+              <p className="text-[13px] font-bold text-white leading-none tracking-tight">Hackthletes</p>
+              <p className="text-[10px] text-white/30 mt-0.5 font-mono uppercase tracking-widest">AI Assistant</p>
+            </a>
           </motion.div>
         )}
       </div>
@@ -112,11 +114,10 @@ export default function Sidebar({
                   <div
                     key={session.session_id}
                     onClick={() => !isEditing && onSelectSession(session.session_id)}
-                    className={`group w-full rounded-lg border px-2 py-2 text-left transition-colors relative cursor-pointer ${
-                      isActive
+                    className={`group w-full rounded-lg border px-2 py-2 text-left transition-colors relative cursor-pointer ${isActive
                         ? 'border-amber-500/30 bg-amber-500/10'
                         : 'border-transparent hover:border-white/[0.08] hover:bg-white/[0.04]'
-                    }`}
+                      }`}
                     title={collapsed ? session.label : undefined}
                   >
                     {collapsed ? (
@@ -180,11 +181,10 @@ export default function Sidebar({
         <button
           onClick={() => onViewChange(activeView === 'settings' ? 'sessions' : 'settings')}
           title="Settings"
-          className={`flex items-center gap-2 px-2 py-2 rounded-lg transition-colors text-[11px] font-medium ${
-            activeView === 'settings'
+          className={`flex items-center gap-2 px-2 py-2 rounded-lg transition-colors text-[11px] font-medium ${activeView === 'settings'
               ? 'bg-amber-500/20 text-amber-400'
               : 'text-white/30 hover:text-white hover:bg-white/[0.06]'
-          }`}
+            }`}
         >
           <Settings size={14} className="shrink-0" />
           {!collapsed && <span>Settings</span>}

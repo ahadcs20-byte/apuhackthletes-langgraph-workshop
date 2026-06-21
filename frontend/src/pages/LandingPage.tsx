@@ -113,8 +113,10 @@ export default function LandingPage() {
       {/* Nav */}
       <nav className="landing-nav">
         <div className="flex items-center gap-3">
-          <div className="landing-logo-mark">H</div>
-          <span className="landing-wordmark">Hackathlete</span>
+          <a href="/" className="flex items-center gap-3">
+            <div className="landing-logo-mark">H</div>
+            <span className="landing-wordmark">Hackthletes</span>
+          </a>
         </div>
         <button onClick={() => navigate('/app')} className="landing-nav-cta">
           Open App →
@@ -134,7 +136,7 @@ export default function LandingPage() {
         </h1>
 
         <p className="landing-subline">
-          Hackathlete is a conversational AI agent that thinks alongside you — drafting, researching, refining, and exporting your academic work step by step.
+          Hackthletes is a conversational AI agent that thinks alongside you — drafting, researching, refining, and exporting your academic work step by step.
         </p>
 
         <div className="landing-cta-row">
@@ -142,7 +144,7 @@ export default function LandingPage() {
             Start an Assignment
           </button>
           <a
-            href="https://github.com"
+            href="https://github.com/jiayin04/apuhackthletes-langgraph-workshop"
             target="_blank"
             rel="noreferrer"
             className="landing-cta-ghost"
@@ -177,7 +179,7 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer className="landing-footer">
-        <span className="landing-wordmark" style={{ opacity: 0.4, fontSize: '12px' }}>Hackathlete</span>
+        <span className="landing-wordmark" style={{ opacity: 0.4, fontSize: '12px' }}>Hackthletes</span>
         <span style={{ color: 'rgba(245,240,232,0.25)', fontSize: '11px' }}>
           Built with LangGraph · Groq · FastAPI · React
         </span>

@@ -12,7 +12,7 @@ load_dotenv()
 from app.routes import chat, upload, export, sessions
 
 app = FastAPI(
-    title="Hackathlete API",
+    title="Hackthletes API",
     description="AI Assignment Helper powered by LangGraph + Groq",
     version="0.1.0",
 )

@@ -154,7 +154,7 @@ export async function exportFile(sessionId: string, format: 'docx' | 'pptx') {
   const url = URL.createObjectURL(res.data)
   const link = document.createElement('a')
   link.href = url
-  link.download = `hackathlete_output.${format}`
+  link.download = `deliverable_output.${format}`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)

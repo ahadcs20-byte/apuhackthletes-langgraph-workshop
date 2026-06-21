@@ -1,5 +1,5 @@
 [project]
-name = "hackathlete-backend"
+name = "hackthletes-backend"
 version = "0.1.0"
 description = "AI Assignment Helper API — LangGraph + Groq"
 readme = "README.md"

@@ -1,4 +1,4 @@
-# Hackathlete — AI Assignment Helper
+# Hackthletes — AI Assignment Helper
 
 > Intelligent assignment helper agent built on **LangGraph** + **Groq**.  
 > Upload a brief, rubric, or draft → get a polished Word document and slide deck.
