@@ -2,7 +2,7 @@
  * MessageBubble — renders a single chat message.
  * Supports: user | assistant | choice (interactive decision card)
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import ReactMarkdown from 'react-markdown'
 import { FileText, GraduationCap, Sparkles, User, Loader2, CheckCircle2, AlertCircle, ChevronDown, ChevronUp } from 'lucide-react'
@@ -82,7 +82,18 @@ export default function MessageBubble({ message, onChoiceSelect }: Props) {
   const isUser = message.role === 'user'
 
   // Strip the backend-appended "\n\nAttached files: ..." suffix since we render chips separately
-  const displayContent = message.content.replace(/(?:^|\n\n)Attached files?:[^\n]*/gi, '').trim()
+  const contentWithoutAttachments = message.content.replace(/(?:^|\n\n)Attached files?:[^\n]*/gi, '').trim()
+  const {
+    visible: displayContent,
+    thoughts: embeddedThoughts,
+  } = isUser ? { visible: contentWithoutAttachments, thoughts: [] } : extractThinkBlocks(contentWithoutAttachments)
+  const actions = message.actions || []
+
+  useEffect(() => {
+    if (!isUser && actions.length > 0 && !displayContent) {
+      setActionsExpanded(true)
+    }
+  }, [actions.length, displayContent, isUser])
 
   return (
     <motion.div
@@ -122,7 +133,7 @@ export default function MessageBubble({ message, onChoiceSelect }: Props) {
         {!isUser && (
           <div className="flex flex-col gap-2 w-full">
             {/* Action Log */}
-            {message.actions && message.actions.length > 0 && (
+            {(actions.length > 0 || embeddedThoughts.length > 0) && (
               <div className="bg-white border border-amber-100 rounded-xl shadow-sm overflow-hidden mb-1">
                 <button
                   onClick={() => setActionsExpanded(prev => !prev)}
@@ -130,7 +141,7 @@ export default function MessageBubble({ message, onChoiceSelect }: Props) {
                 >
                   <div className="flex items-center gap-2">
                     <Sparkles size={12} />
-                    <span>Agent thought process ({message.actions.length})</span>
+                    <span>Agent is thinking ({actions.length + embeddedThoughts.length})</span>
                   </div>
                   {actionsExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                 </button>
@@ -143,14 +154,20 @@ export default function MessageBubble({ message, onChoiceSelect }: Props) {
                       className="overflow-hidden"
                     >
                       <div className="px-3 py-2 space-y-1.5 border-t border-amber-100">
-                        {message.actions.map(action => (
+                        {embeddedThoughts.map((thought, i) => (
+                          <div key={`thought-${i}`} className="flex items-start gap-2 text-[11px] text-ink-600">
+                            <CheckCircle2 size={12} className="mt-0.5 text-emerald-500 shrink-0" />
+                            <span className="whitespace-pre-wrap">{thought}</span>
+                          </div>
+                        ))}
+                        {actions.map(action => (
                           <div key={action.id} className="flex items-start gap-2 text-[11px] text-ink-600">
                             <div className="mt-0.5 shrink-0">
                               {action.status === 'running' && <Loader2 size={12} className="animate-spin text-amber-500" />}
                               {action.status === 'complete' && <CheckCircle2 size={12} className="text-emerald-500" />}
                               {action.status === 'error' && <AlertCircle size={12} className="text-red-500" />}
                             </div>
-                            <span className={action.status === 'error' ? 'text-red-600' : ''}>{action.detail}</span>
+                            <span className={`whitespace-pre-wrap ${action.status === 'error' ? 'text-red-600' : ''}`}>{action.detail}</span>
                           </div>
                         ))}
                       </div>
@@ -182,6 +199,17 @@ export default function MessageBubble({ message, onChoiceSelect }: Props) {
       </div>
     </motion.div>
   )
+}
+
+function extractThinkBlocks(content: string): { visible: string; thoughts: string[] } {
+  const thoughts: string[] = []
+  const visible = content
+    .replace(/<think>([\s\S]*?)(?:<\/think>|$)/gi, (_match, thought: string) => {
+      if (thought.trim()) thoughts.push('Reasoning complete.')
+      return ''
+    })
+    .trim()
+  return { visible, thoughts }
 }
 
 function MarkdownContent({ content }: { content: string }) {

@@ -2,8 +2,6 @@ import axios from 'axios'
 
 export const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
-export const GROQ_API_MODEL = import.meta.env.VITE_GROQ_API_MODEL ?? 'qwen/qwen3-32b'
-
 export const api = axios.create({
   baseURL: `${API_BASE}/api`,
   timeout: 120_000,
@@ -256,7 +254,12 @@ export async function getMindmap(sessionId: string, refresh = false): Promise<Mi
   return data
 }
 
-export async function checkHealth(): Promise<{ status: string; version: string }> {
+export async function checkHealth(): Promise<{
+  status: string
+  version: string
+  groq_model: string
+  groq_key_loaded: boolean
+}> {
   const { data } = await axios.get(`${API_BASE}/health`)
   return data
 }

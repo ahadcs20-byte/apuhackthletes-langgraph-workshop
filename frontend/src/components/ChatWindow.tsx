@@ -259,6 +259,7 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
     let assistantId = ''
     let queuedText = ''
     let streamTimer: number | null = null
+    let pendingSummary: ChatSummary | null = null
 
     const appendAssistantText = (text: string) => {
       if (!text) return
@@ -279,15 +280,27 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       }
     }
 
+    const finishIfReady = () => {
+      if (!queuedText && pendingSummary) {
+        const summary = pendingSummary
+        pendingSummary = null
+        handleDone(summary)
+      }
+    }
+
     const flushQueuedText = (all = false) => {
       if (!queuedText) {
         stopVisualStream()
+        finishIfReady()
         return
       }
       const take = all ? queuedText.length : Math.min(queuedText.length, queuedText.startsWith('\n') ? 1 : 4)
       appendAssistantText(queuedText.slice(0, take))
       queuedText = queuedText.slice(take)
-      if (!queuedText) stopVisualStream()
+      if (!queuedText) {
+        stopVisualStream()
+        finishIfReady()
+      }
     }
 
     const queueAssistantText = (text: string) => {
@@ -304,8 +317,8 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       chunk => queueAssistantText(chunk),
       summary => {
         cleanupRef.current = null
-        flushQueuedText(true)
-        handleDone(summary)
+        pendingSummary = summary
+        flushQueuedText(false)
       },
       err => {
         cleanupRef.current = null
@@ -558,13 +571,28 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
           )}
 
           <div className="border border-ink-100 rounded-xl bg-white shadow-sm focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-400/12 transition-all duration-150 flex items-end gap-2 px-3 py-2">
-            <input ref={fileRef} type="file" multiple accept={ACCEPTED_UPLOADS} className="hidden"
-              onChange={e => addPendingFiles(e.target.files)} />
-            <button id="btn-attach" onClick={() => fileRef.current?.click()} disabled={uploading}
-              className="p-2 rounded-lg transition-colors shrink-0 mb-0.5 cursor-pointer text-ink-400 hover:text-amber-600 hover:bg-amber-50 disabled:opacity-40 disabled:pointer-events-none"
-              title="Attach files">
+            <label
+              id="btn-attach"
+              aria-disabled={uploading}
+              onClick={e => {
+                if (uploading) e.preventDefault()
+              }}
+              className={`relative p-2 rounded-lg transition-colors shrink-0 mb-0.5 cursor-pointer text-ink-400 hover:text-amber-600 hover:bg-amber-50 overflow-hidden ${
+                uploading ? 'opacity-40 pointer-events-none' : ''
+              }`}
+              title="Attach files"
+            >
               <Paperclip size={15} />
-            </button>
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                accept={ACCEPTED_UPLOADS}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                onChange={e => addPendingFiles(e.target.files)}
+                tabIndex={-1}
+              />
+            </label>
             <textarea ref={textRef} id="chat-input" rows={1} value={input} onChange={handleInput} onKeyDown={onKey}
               placeholder={pendingFiles.length > 0 ? 'Add instructions for the attached file...' : 'Describe your assignment or ask a question...'}
               className="flex-1 resize-none bg-transparent text-sm text-ink-900 placeholder-ink-300 outline-none py-2 leading-relaxed max-h-40 scrollbar-hide" />

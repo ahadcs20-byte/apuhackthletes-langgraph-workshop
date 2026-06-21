@@ -11,6 +11,8 @@ load_dotenv()
 
 from app.routes import chat, upload, export, sessions
 
+DEFAULT_GROQ_MODEL = "qwen/qwen3-32b"
+
 app = FastAPI(
     title="Hackthletes API",
     description="AI Assignment Helper powered by LangGraph + Groq",
@@ -40,6 +42,6 @@ async def health():
     return {
         "status": "ok",
         "version": "0.1.1",
-        "groq_model": os.getenv("GROQ_MODEL", ""),
+        "groq_model": os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL),
         "groq_key_loaded": bool(os.getenv("GROQ_API_KEY")),
     }

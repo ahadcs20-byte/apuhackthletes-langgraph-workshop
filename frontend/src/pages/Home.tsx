@@ -12,7 +12,6 @@ import {
   renameSession,
   deleteSession,
   type SessionInfo,
-  GROQ_API_MODEL,
 } from '../services/api'
 
 export default function Home() {
@@ -21,6 +20,7 @@ export default function Home() {
   const [showSettings, setShowSettings] = useState(false)
   const [loading, setLoading] = useState(true)
   const [health, setHealth] = useState('Checking')
+  const [backendModel, setBackendModel] = useState('')
 
   // Confirm modal state
   const [confirmModal, setConfirmModal] = useState<{
@@ -37,7 +37,7 @@ export default function Home() {
       try { return JSON.parse(saved) } catch { /* ignore */ }
     }
     return {
-      model: GROQ_API_MODEL,
+      model: '',
       memory_limit: 8,
       memory_truncate: 2000,
       search_limit: 4,
@@ -124,6 +124,7 @@ export default function Home() {
     try {
       const result = await checkHealth()
       setHealth(`${result.status} v${result.version}`)
+      setBackendModel(result.groq_model || 'qwen/qwen3-32b')
     } catch {
       setHealth('Offline')
     }
@@ -143,9 +144,27 @@ export default function Home() {
     }
     boot()
     checkHealth()
-      .then(r => { if (mounted) setHealth(`${r.status} v${r.version}`) })
+      .then(r => {
+        if (mounted) {
+          setHealth(`${r.status} v${r.version}`)
+          setBackendModel(r.groq_model || 'qwen/qwen3-32b')
+        }
+      })
       .catch(() => { if (mounted) setHealth('Offline') })
     return () => { mounted = false }
+  }, [])
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== 'agentic_settings' || !event.newValue) return
+      try {
+        setSettings(JSON.parse(event.newValue))
+      } catch {
+        /* ignore malformed settings */
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
   if (loading) {
@@ -181,6 +200,7 @@ export default function Home() {
         {showSettings ? (
           <SettingsView
             health={health}
+            backendModel={backendModel}
             settings={settings}
             onUpdateSettings={handleUpdateSettings}
             onRefreshHealth={refreshHealth}
@@ -231,14 +251,17 @@ interface AgenticSettings {
 }
 
 function SettingsView({
-  health, settings, onUpdateSettings, onRefreshHealth,
+  health, backendModel, settings, onUpdateSettings, onRefreshHealth,
 }: {
   health: string
+  backendModel: string
   settings: AgenticSettings
   onUpdateSettings: (s: AgenticSettings) => void
   onRefreshHealth: () => void
 }) {
   const modelOptions = [
+    { value: '', label: `Backend default (${backendModel || 'loading...'})` },
+    { value: 'qwen/qwen3-32b', label: 'Qwen 3 32B' },
     { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Versatile)' },
     { value: 'mixtral-8x7b-32768', label: 'Mixtral 8x7B (Long Context)' },
     { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B (Fast)' },
