@@ -87,4 +87,7 @@ async def preview_upload(session_id: str, path: str):
         upload["path"],
         filename=upload["filename"],
         media_type=mimetypes.guess_type(upload["filename"])[0] or "application/octet-stream",
+        headers={
+        "Content-Disposition": f'inline; filename="{upload["filename"]}"'
+    }
     )

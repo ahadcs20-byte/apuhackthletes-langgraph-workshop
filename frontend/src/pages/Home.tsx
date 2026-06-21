@@ -274,7 +274,7 @@ function SettingsView({
 
   return (
     <section className="flex-1 overflow-y-auto bg-canvas p-6 scrollbar-hide">
-      <div className="max-w-2xl space-y-6">
+      <div className="space-y-6">
         <div>
           <h1 className="text-lg font-semibold text-ink-900">Agentic Settings</h1>
           <p className="text-xs text-ink-500 mt-1">Configure LLM overrides, memory compaction, and web search</p>

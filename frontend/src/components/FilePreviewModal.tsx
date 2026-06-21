@@ -60,7 +60,7 @@ export default function FilePreviewModal({ file, sessionId, onClose }: Props) {
                 className="p-2 text-ink-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors">
                 <ExternalLink size={17} />
               </a>
-              <a href={originalUrl} download={file.filename} title="Download original"
+              <a href={originalUrl} download={file.filename} target='_blank' rel="noreferrer" title="Download original"
                 className="p-2 text-ink-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors">
                 <Download size={17} />
               </a>
@@ -76,7 +76,11 @@ export default function FilePreviewModal({ file, sessionId, onClose }: Props) {
 
           <div className="flex-1 overflow-hidden bg-ink-50">
             {isPdf ? (
-              <iframe src={originalUrl} title={file.filename} className="w-full h-full bg-white" />
+              <embed
+                src={originalUrl}
+                type="application/pdf"
+                className="w-full h-full"
+              />
             ) : (
               <div className="h-full overflow-y-auto px-4 py-6 md:px-10">
                 <article className="mx-auto min-h-full max-w-[820px] bg-white px-8 py-10 md:px-14 md:py-12 shadow-sm border border-ink-100 text-ink-900">

@@ -164,7 +164,7 @@ Do NOT use markdown code blocks, just raw JSON."""
             messages=[{"role": "user", "content": prompt}],
             response_format={"type": "json_object"},
             temperature=0.2,
-            max_tokens=800,
+            max_tokens=1200,
         )
         data = json.loads(clean_json_response(resp.choices[0].message.content or "{}"))
         from app.session_store import update_session

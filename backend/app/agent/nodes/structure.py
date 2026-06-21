@@ -44,7 +44,7 @@ def run(state: AgentState) -> dict:
             ],
             response_format={"type": "json_object"},
             temperature=0.3,
-            max_tokens=700,
+            max_tokens=900,
         )
         data    = json.loads(resp.choices[0].message.content)
         outline = data.get("outline", "")

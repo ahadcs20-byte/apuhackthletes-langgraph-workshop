@@ -218,7 +218,6 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
   const addPendingFiles = (files: FileList | null) => {
     if (!files?.length) return
     setPendingFiles(prev => [...prev, ...Array.from(files)])
-    if (fileRef.current) fileRef.current.value = ''
   }
 
   const removePendingFile = (index: number) =>
@@ -497,7 +496,7 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
             <button
               onClick={() => setWorkspaceOpen(p => !p)}
               title={workspaceOpen ? 'Collapse workspace' : 'Expand workspace'}
-              className="p-1.5 rounded-lg text-ink-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+              className="pl-1.5 rounded-lg text-ink-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
             >
               {workspaceOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
             </button>
@@ -577,9 +576,8 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
               onClick={e => {
                 if (uploading) e.preventDefault()
               }}
-              className={`relative p-2 rounded-lg transition-colors shrink-0 mb-0.5 cursor-pointer text-ink-400 hover:text-amber-600 hover:bg-amber-50 overflow-hidden ${
-                uploading ? 'opacity-40 pointer-events-none' : ''
-              }`}
+              className={`relative p-2 rounded-lg transition-colors shrink-0 mb-0.5 cursor-pointer text-ink-400 hover:text-amber-600 hover:bg-amber-50 overflow-hidden ${uploading ? 'opacity-40 pointer-events-none' : ''
+                }`}
               title="Attach files"
             >
               <Paperclip size={15} />
@@ -718,12 +716,12 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
                     <span className="badge-amber">{memories.length}</span>
                   </div>
 
-                  <div className="space-y-1.5 mb-2 max-h-44 overflow-y-auto pr-0.5 scrollbar-hide">
+                  <div className="space-y-1.5 mb-2 max-h-64 overflow-y-auto pr-0.5 scrollbar-hide">
                     {memories.length === 0 ? (
-                      <p className="text-[10px] text-ink-400 italic text-center py-2 bg-canvas rounded-lg border border-ink-100">No memories yet.</p>
+                      <p className="text-[14px] text-ink-400 italic text-center py-2 bg-canvas rounded-lg border border-ink-100">No memories yet.</p>
                     ) : (
                       memories.map(m => (
-                        <div key={m.id} className="group relative rounded-lg border border-amber-100 bg-amber-50/50 p-2 text-[10px] text-ink-700 leading-relaxed">
+                        <div key={m.id} className="group relative rounded-lg border border-amber-100 bg-amber-50/50 p-2 text-[12px] text-ink-700 leading-relaxed">
                           <p className="pr-5">{m.content}</p>
                           <button onClick={() => handleDeleteMemory(m.id)} className="absolute top-1 right-1 p-1 text-ink-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">
                             <Trash2 size={11} />
@@ -739,7 +737,7 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
                       onChange={e => setNewMemory(e.target.value)}
                       onKeyDown={e => e.key === 'Enter' && handleAddMemory()}
                       placeholder="Add a fact or preference..."
-                      className="flex-1 text-[10px] px-2 py-1.5 rounded-md border border-ink-200 bg-white placeholder-ink-300 focus:outline-none focus:border-amber-400"
+                      className="flex-1 text-[12px] px-2 py-1.5 rounded-md border border-ink-200 bg-white placeholder-ink-300 focus:outline-none focus:border-amber-400"
                     />
                     <button onClick={handleAddMemory} disabled={!newMemory.trim()} className="p-1.5 bg-amber-100 text-amber-700 rounded-md hover:bg-amber-200 disabled:opacity-50 transition-colors">
                       <Plus size={13} />

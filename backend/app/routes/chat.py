@@ -175,7 +175,7 @@ async def _extract_and_save_memories(
         resp = await _groq_complete_async(
             [{"role": "user", "content": prompt}],
             model=model,
-            max_tokens=280,
+            max_tokens=450,
             temperature=0.1,
         )
         raw = _clean_json_response(resp.choices[0].message.content or "{}")

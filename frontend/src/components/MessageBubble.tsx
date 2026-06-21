@@ -120,7 +120,7 @@ export default function MessageBubble({ message, onChoiceSelect }: Props) {
             {message.attachments.map((name, i) => (
               <span
                 key={i}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-100 border border-amber-200 text-[10px] font-medium text-amber-800"
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-100 border border-amber-200 text-[12px] font-medium text-amber-800"
               >
                 <FileText size={10} className="shrink-0" />
                 {name}
@@ -205,7 +205,7 @@ function extractThinkBlocks(content: string): { visible: string; thoughts: strin
   const thoughts: string[] = []
   const visible = content
     .replace(/<think>([\s\S]*?)(?:<\/think>|$)/gi, (_match, thought: string) => {
-      if (thought.trim()) thoughts.push('Reasoning complete.')
+      if (thought.trim()) thoughts.push('Reasoning complete.\n' + thought.trim())
       return ''
     })
     .trim()

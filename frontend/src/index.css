@@ -15,7 +15,7 @@
   }
 
   html {
-    font-size: 16px;
+    font-size: 18px;
     scroll-behavior: smooth;
   }
 
@@ -528,15 +528,16 @@
 
 .feature-title {
   font-family: 'Syne', sans-serif;
-  font-size: 14px;
+  font-size: 18px;
   font-weight: 700;
   color: #F5F0E8;
   margin-bottom: 8px;
+  height: 55px;
 }
 
 .feature-desc {
   font-family: 'Syne', sans-serif;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.7;
   color: rgba(245, 240, 232, 0.4);
 }
