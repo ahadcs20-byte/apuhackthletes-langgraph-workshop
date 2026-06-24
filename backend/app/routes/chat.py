@@ -367,8 +367,40 @@ async def chat(req: ChatRequest):
 
 # ── Pipeline handlers ─────────────────────────────────────────────────────────
 
+def _is_deliverable_request(message: str) -> bool:
+    """Returns True if the message is clearly asking to generate a document/deliverable."""
+    lowered = message.lower().strip()
+    deliverable_keywords = {
+        "gen doc", "generate doc", "make doc", "create doc", "write doc",
+        "gen slide", "generate slide", "make slide", "create slide",
+        "gen ppt", "generate ppt", "make ppt", "create ppt",
+        "gen report", "generate report", "make report", "create report",
+        "gen assignment", "generate assignment", "write assignment",
+        "gen essay", "generate essay", "write essay",
+        "gen deliverable", "make deliverable", "create deliverable",
+        "export doc", "export slide", "export ppt", "export report",
+        "gen document", "generate document", "make document", "create document",
+        "write document", "produce document", "draft document",
+        "produce report", "draft report", "produce assignment",
+    }
+    if any(lowered == kw or lowered.startswith(kw) for kw in deliverable_keywords):
+        return True
+    # Also catch patterns like "generate a doc for me", "can you make a document"
+    doc_nouns = {"doc", "document", "report", "assignment", "essay", "paper",
+                 "slide", "slides", "ppt", "pptx", "presentation", "deliverable"}
+    action_verbs = {"gen", "generate", "make", "create", "write", "produce",
+                    "draft", "build", "export", "output"}
+    words = set(lowered.split())
+    if words & action_verbs and words & doc_nouns:
+        return True
+    return False
+
+
 def _is_quick_qa(message: str) -> bool:
     lowered = message.lower().strip()
+    # Never misclassify deliverable requests as Q&A
+    if _is_deliverable_request(message):
+        return False
     if len(lowered.split()) < 4:
         return True
     if lowered in {"hello", "hi", "hey", "help", "thanks", "thank you"}:

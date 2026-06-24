@@ -262,13 +262,18 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
 
     const appendAssistantText = (text: string) => {
       if (!text) return
-      setMessages(prev => {
-        if (!assistantId) {
-          assistantId = crypto.randomUUID()
-          return [...prev, { id: assistantId, role: 'assistant', content: text, timestamp: new Date() }]
-        }
-        return prev.map(m => m.id === assistantId ? { ...m, content: m.content + text } : m)
-      })
+      if (!assistantId) {
+        assistantId = crypto.randomUUID()
+        setTyping(false)
+        setMessages(prev => [
+          ...prev,
+          { id: assistantId, role: 'assistant', content: text, timestamp: new Date(), isStreaming: true },
+        ])
+      } else {
+        setMessages(prev =>
+          prev.map(m => m.id === assistantId ? { ...m, content: m.content + text } : m)
+        )
+      }
     }
 
     const stopVisualStream = () => {
@@ -281,6 +286,10 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
 
     const finishIfReady = () => {
       if (!queuedText && pendingSummary) {
+        // Clear streaming flag on the bubble
+        setMessages(prev => prev.map(m =>
+          m.id === assistantId ? { ...m, isStreaming: false } : m
+        ))
         const summary = pendingSummary
         pendingSummary = null
         handleDone(summary)
@@ -322,6 +331,12 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       err => {
         cleanupRef.current = null
         flushQueuedText(true)
+        // Clear streaming flag on error so cursor disappears
+        if (assistantId) {
+          setMessages(prev => prev.map(m =>
+            m.id === assistantId ? { ...m, isStreaming: false } : m
+          ))
+        }
         setTyping(false)
         setError(err instanceof Error ? err.message : 'Chat request failed')
       },
@@ -333,23 +348,28 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
         }])
       },
       (action: AgentAction) => {
-        setMessages(prev => {
-          if (!assistantId) {
-            assistantId = crypto.randomUUID()
-            return [...prev, { id: assistantId, role: 'assistant', content: '', timestamp: new Date(), actions: [action] }]
-          }
-          return prev.map(m => {
-            if (m.id !== assistantId) return m
-            const prevActions = m.actions || []
-            const existingIdx = prevActions.findIndex(a => a.id === action.id)
-            if (existingIdx >= 0) {
-              const newActions = [...prevActions]
-              newActions[existingIdx] = action
-              return { ...m, actions: newActions }
-            }
-            return { ...m, actions: [...prevActions, action] }
-          })
-        })
+        if (!assistantId) {
+          assistantId = crypto.randomUUID()
+          setTyping(false)
+          setMessages(prev => [
+            ...prev,
+            { id: assistantId, role: 'assistant', content: '', timestamp: new Date(), isStreaming: true, actions: [action] },
+          ])
+        } else {
+          setMessages(prev =>
+            prev.map(m => {
+              if (m.id !== assistantId) return m
+              const prevActions = m.actions || []
+              const existingIdx = prevActions.findIndex(a => a.id === action.id)
+              if (existingIdx >= 0) {
+                const newActions = [...prevActions]
+                newActions[existingIdx] = action
+                return { ...m, actions: newActions }
+              }
+              return { ...m, actions: [...prevActions, action] }
+            })
+          )
+        }
       },
     )
     cleanupRef.current = () => {

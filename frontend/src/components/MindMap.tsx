@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, useRef, useEffect, memo } from 'react'
 import {
   ReactFlow,
   Controls,
@@ -6,8 +6,13 @@ import {
   useNodesState,
   useEdgesState,
   Panel,
+  MarkerType,
+  Handle,
+  Position,
   type Node,
   type Edge,
+  type NodeProps,
+  BackgroundVariant,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { getMindmap } from '../services/api'
@@ -19,59 +24,188 @@ interface Props {
   onToggleFullscreen?: () => void
 }
 
-const RADIUS_NORMAL = 120
-const RADIUS_FULL = 260
+// ── Custom node: hub (center) ────────────────────────────────────────────────
+const HubNode = memo(({ data }: NodeProps) => (
+  <div
+    style={{
+      background: 'linear-gradient(135deg, #C9A84C 0%, #F0C060 50%, #C9A84C 100%)',
+      border: '2px solid rgba(255,220,100,0.6)',
+      borderRadius: '14px',
+      padding: '10px 16px',
+      color: '#0C0E12',
+      fontFamily: 'Syne, sans-serif',
+      fontWeight: 800,
+      fontSize: '13px',
+      boxShadow: '0 0 24px rgba(201,168,76,0.55), 0 0 48px rgba(201,168,76,0.2), 0 4px 12px rgba(0,0,0,0.4)',
+      textAlign: 'center',
+      maxWidth: '160px',
+      letterSpacing: '-0.01em',
+      lineHeight: 1.3,
+      position: 'relative'
+    }}
+  >
+    {/* Hub only shoots lines out, so it only needs a Source handle */}
+    <Handle type="source" position={Position.Bottom} style={{ visibility: 'hidden' }} />
+    {data.label as string}
+  </div>
+))
+HubNode.displayName = 'HubNode'
 
-function layoutNodes(rawNodes: { id: string; label: string }[], fullscreen: boolean): Node[] {
-  const radius = fullscreen ? RADIUS_FULL : RADIUS_NORMAL
-  const cx = fullscreen ? 300 : 130
-  const cy = fullscreen ? 300 : 130
-  return rawNodes.map((n, i) => {
-    const angle = rawNodes.length === 1 ? 0 : (i / rawNodes.length) * 2 * Math.PI
-    return {
+// ── Custom node: primary child ───────────────────────────────────────────────
+const PrimaryNode = memo(({ data }: NodeProps) => (
+  <div
+    style={{
+      background: 'rgba(30, 34, 44, 0.92)',
+      border: '1.5px solid rgba(201,168,76,0.45)',
+      borderRadius: '10px',
+      padding: '8px 13px',
+      color: '#F5F0E8',
+      fontFamily: 'Syne, sans-serif',
+      fontWeight: 600,
+      fontSize: '11px',
+      boxShadow: '0 0 12px rgba(201,168,76,0.2), 0 4px 16px rgba(0,0,0,0.5)',
+      textAlign: 'center',
+      maxWidth: '140px',
+      lineHeight: 1.35,
+      position: 'relative'
+    }}
+  >
+    {/* Receives from Hub, shoots out to Secondary */}
+    <Handle type="target" position={Position.Top} style={{ visibility: 'hidden' }} />
+    <Handle type="source" position={Position.Bottom} style={{ visibility: 'hidden' }} />
+    {data.label as string}
+  </div>
+))
+PrimaryNode.displayName = 'PrimaryNode'
+
+// ── Custom node: secondary child ─────────────────────────────────────────────
+const SecondaryNode = memo(({ data }: NodeProps) => (
+  <div
+    style={{
+      background: 'rgba(22, 26, 36, 0.85)',
+      border: '1px solid rgba(201,168,76,0.2)',
+      borderRadius: '8px',
+      padding: '6px 11px',
+      color: 'rgba(245,240,232,0.75)',
+      fontFamily: 'Syne, sans-serif',
+      fontWeight: 500,
+      fontSize: '10px',
+      boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
+      textAlign: 'center',
+      maxWidth: '120px',
+      lineHeight: 1.3,
+      position: 'relative'
+    }}
+  >
+    {/* Only receives lines */}
+    <Handle type="target" position={Position.Top} style={{ visibility: 'hidden' }} />
+    {data.label as string}
+  </div>
+))
+SecondaryNode.displayName = 'SecondaryNode'
+
+const NODE_TYPES = { hub: HubNode, primary: PrimaryNode, secondary: SecondaryNode }
+
+// ── Layout ────────────────────────────────────────────────────────────────────
+function layoutNodes(
+  rawNodes: { id: string; label: string }[],
+  rawEdges: { source: string; target: string }[],
+  fullscreen: boolean,
+): Node[] {
+  const cx = fullscreen ? 500 : 240
+  const cy = fullscreen ? 400 : 200
+  const r1 = fullscreen ? 220 : 130
+  const r2 = fullscreen ? 380 : 220
+
+  if (rawNodes.length === 0) return []
+  if (rawNodes.length === 1) {
+    return [{ id: rawNodes[0].id, type: 'hub', position: { x: cx, y: cy }, data: { label: rawNodes[0].label } }]
+  }
+
+  const outDegree: Record<string, number> = {}
+  rawEdges.forEach(e => { outDegree[e.source] = (outDegree[e.source] || 0) + 1 })
+  const hubId = rawNodes.reduce((best, n) =>
+    (outDegree[n.id] || 0) > (outDegree[best] || 0) ? n.id : best,
+    rawNodes[0].id,
+  )
+
+  const primaryIds = new Set(rawEdges.filter(e => e.source === hubId).map(e => e.target))
+  const secondaryNodes = rawNodes.filter(n => n.id !== hubId && !primaryIds.has(n.id))
+  const primaries = rawNodes.filter(n => primaryIds.has(n.id))
+
+  const positions: Node[] = []
+
+  positions.push({
+    id: hubId,
+    type: 'hub',
+    position: { x: cx, y: cy },
+    data: { label: rawNodes.find(n => n.id === hubId)?.label ?? '' },
+  })
+
+  primaries.forEach((n, i) => {
+    const angle = primaries.length === 1 ? 0 : (i / primaries.length) * 2 * Math.PI - Math.PI / 2
+    positions.push({
       id: n.id,
-      position: {
-        x: rawNodes.length === 1 ? cx : cx + Math.cos(angle) * radius,
-        y: rawNodes.length === 1 ? cy : cy + Math.sin(angle) * radius,
-      },
+      type: 'primary',
+      position: { x: cx + Math.cos(angle) * r1, y: cy + Math.sin(angle) * r1 },
       data: { label: n.label },
+    })
+  })
+
+  secondaryNodes.forEach((n, i) => {
+    const angle = secondaryNodes.length === 1 ? Math.PI / 4 : (i / secondaryNodes.length) * 2 * Math.PI + Math.PI / 6
+    positions.push({
+      id: n.id,
+      type: 'secondary',
+      position: { x: cx + Math.cos(angle) * r2, y: cy + Math.sin(angle) * r2 },
+      data: { label: n.label },
+    })
+  })
+
+  return positions
+}
+
+// ── Edges ────────────────────────────────────────────────────────────────────
+function buildEdges(rawEdges: { source: string; target: string }[], hubId: string): Edge[] {
+  return rawEdges.map((e, i) => {
+    const isFromHub = e.source === hubId
+    return {
+      id: `e${i}-${e.source}-${e.target}`,
+      source: e.source,
+      target: e.target,
+      animated: isFromHub,
       style: {
-        background: '#fff',
-        border: '1px solid #FACC15',
-        borderRadius: '8px',
-        fontSize: fullscreen ? '13px' : '10px',
-        padding: '6px 10px',
-        color: '#451A03',
-        fontFamily: 'Syne, sans-serif',
-        boxShadow: '0 2px 6px rgba(0,0,0,0.07)',
-        fontWeight: 600,
-        maxWidth: fullscreen ? 180 : 100,
-        whiteSpace: 'normal' as const,
-        wordBreak: 'break-word' as const,
+        stroke: isFromHub ? '#C9A84C' : 'rgba(201,168,76,0.45)',
+        strokeWidth: isFromHub ? 2 : 1.5,
+      },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: isFromHub ? '#C9A84C' : 'rgba(201,168,76,0.45)',
+        width: 14,
+        height: 14,
       },
     }
   })
 }
 
+// ── Component ─────────────────────────────────────────────────────────────────
 export default function MindMap({ sessionId, isFullscreen, onToggleFullscreen }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  // Store raw data separately so re-layout on fullscreen toggle doesn't need a network call
   const rawDataRef = useRef<{ nodes: { id: string; label: string }[]; edges: { source: string; target: string }[] } | null>(null)
 
   const applyLayout = useCallback((fullscreen: boolean) => {
     if (!rawDataRef.current) return
-    const { nodes: rawNodes, edges: rawEdges } = rawDataRef.current
-    setNodes(layoutNodes(rawNodes, fullscreen))
-    setEdges(rawEdges.map((e, i) => ({
-      id: `e${i}-${e.source}-${e.target}`,
-      source: e.source,
-      target: e.target,
-      animated: true,
-      style: { stroke: '#C9A84C', strokeWidth: 1.5 },
-    })))
+    const { nodes: rn, edges: re } = rawDataRef.current
+    const outDegree: Record<string, number> = {}
+    re.forEach(e => { outDegree[e.source] = (outDegree[e.source] || 0) + 1 })
+    const hubId = rn.length > 0
+      ? rn.reduce((best, n) => (outDegree[n.id] || 0) > (outDegree[best] || 0) ? n.id : best, rn[0].id)
+      : ''
+    setNodes(layoutNodes(rn, re, fullscreen))
+    setEdges(buildEdges(re, hubId))
   }, [setNodes, setEdges])
 
   const fetchGraph = useCallback(async (refresh = false) => {
@@ -82,77 +216,113 @@ export default function MindMap({ sessionId, isFullscreen, onToggleFullscreen }:
       rawDataRef.current = data
       applyLayout(!!isFullscreen)
     } catch {
-      setError('Failed to generate mind map.')
+      setError('Failed to generate knowledge graph.')
     } finally {
       setLoading(false)
     }
   }, [sessionId, applyLayout, isFullscreen])
 
-  // Only fetch on mount / sessionId change — NOT on fullscreen toggle
   const hasFetchedRef = useRef(false)
   useEffect(() => {
     if (!hasFetchedRef.current) {
       hasFetchedRef.current = true
       fetchGraph()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId])
 
-  // Re-layout when fullscreen changes without fetching again
   useEffect(() => {
-    if (rawDataRef.current) {
-      applyLayout(!!isFullscreen)
-    }
+    if (rawDataRef.current) applyLayout(!!isFullscreen)
   }, [isFullscreen, applyLayout])
 
   return (
-    <div className={`relative ${isFullscreen ? 'w-full h-full bg-canvas' : 'w-full h-64 border border-ink-100 rounded-xl bg-white overflow-hidden shadow-sm'}`}>
+    <div
+      className={`relative ${isFullscreen ? 'w-full h-full' : 'w-full h-72 rounded-xl shadow-lg'}`}
+      style={{ background: isFullscreen ? '#0C0E12' : '#111318' }}
+    >
+      {!loading && nodes.length > 0 && (
+        <>
+          <div style={{
+            position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: -1,
+            borderRadius: 'inherit',
+            background: 'radial-gradient(ellipse at 30% 40%, rgba(201,168,76,0.07) 0%, transparent 60%)',
+          }} />
+          <div style={{
+            position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: -1,
+            borderRadius: 'inherit',
+            background: 'radial-gradient(ellipse at 70% 65%, rgba(201,168,76,0.04) 0%, transparent 50%)',
+          }} />
+        </>
+      )}
+
       {loading && (
-        <div className="absolute inset-0 z-10 bg-white/60 backdrop-blur-sm flex items-center justify-center">
-          <Loader2 className="animate-spin text-amber-500" size={22} />
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2">
+          <Loader2 className="animate-spin text-amber-400" size={22} />
+          <span className="text-[10px] text-amber-400/60 font-semibold uppercase tracking-wider">Building graph…</span>
         </div>
       )}
 
       {error && !loading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center p-4 text-center text-xs text-red-500">
+        <div className="absolute inset-0 z-10 flex items-center justify-center p-4 text-center text-[11px] text-red-400">
           {error}
         </div>
       )}
 
       {!loading && !error && nodes.length === 0 && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center p-4 text-center text-[10px] text-ink-400 leading-relaxed">
-          Not enough context to generate a map yet.<br />Add memories or start an assignment run!
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 p-4 text-center">
+          <div className="text-2xl opacity-40">🕸️</div>
+          <p className="text-[10px] text-amber-200/30 leading-relaxed font-medium">
+            Not enough context yet.<br />Start an assignment run to populate the graph!
+          </p>
         </div>
       )}
 
       <ReactFlow
-        style={{ width: '100%', height: '100%' }}
+        style={{ width: '100%', height: '100%', background: 'transparent' }}
         nodes={nodes}
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        nodeTypes={NODE_TYPES}
         fitView
-        fitViewOptions={{ padding: 0.3 }}
-        minZoom={0.3}
+        fitViewOptions={{ padding: 0.25 }}
+        minZoom={0.2}
+        maxZoom={2}
+        proOptions={{ hideAttribution: true }}
       >
-        <Background color="#DDE1E9" gap={16} />
-        {isFullscreen && <Controls />}
+        <Background
+          variant={BackgroundVariant.Dots}
+          color="rgba(201,168,76,0.12)"
+          gap={20}
+          size={1}
+        />
+        {isFullscreen && (
+          <Controls
+            style={{
+              background: 'rgba(20,24,32,0.9)',
+              border: '1px solid rgba(201,168,76,0.2)',
+              borderRadius: '10px',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
+            }}
+          />
+        )}
 
         <Panel position="top-right" className="flex gap-1.5 m-2">
           <button
             onClick={() => fetchGraph(true)}
-            className="p-1.5 bg-white border border-ink-100 rounded-lg shadow-sm text-ink-500 hover:text-amber-600 transition-colors"
-            title="Refresh Map"
+            className="p-1.5 rounded-lg text-amber-400/60 hover:text-amber-400 transition-colors"
+            style={{ background: 'rgba(20,24,32,0.85)', border: '1px solid rgba(201,168,76,0.2)', boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}
+            title="Refresh graph"
           >
-            <RefreshCw size={13} />
+            <RefreshCw size={12} />
           </button>
           {onToggleFullscreen && (
             <button
               onClick={onToggleFullscreen}
-              className="p-1.5 bg-white border border-ink-100 rounded-lg shadow-sm text-ink-500 hover:text-amber-600 transition-colors"
+              className="p-1.5 rounded-lg text-amber-400/60 hover:text-amber-400 transition-colors"
+              style={{ background: 'rgba(20,24,32,0.85)', border: '1px solid rgba(201,168,76,0.2)', boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}
               title={isFullscreen ? 'Minimize' : 'Fullscreen'}
             >
-              {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
             </button>
           )}
         </Panel>

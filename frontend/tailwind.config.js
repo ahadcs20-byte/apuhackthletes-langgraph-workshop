@@ -89,11 +89,13 @@ export default {
         'fade-in':     'fadeIn 0.2s ease-out',
         'slide-in':    'slideIn 0.2s ease-out',
         'pulse-dot':   'pulseDot 2s ease-in-out infinite',
+        'blink':       'blink 1s step-end infinite',
       },
       keyframes: {
         fadeIn:   { from: { opacity: '0' }, to: { opacity: '1' } },
         slideIn:  { from: { opacity: '0', transform: 'translateY(6px)' }, to: { opacity: '1', transform: 'translateY(0)' } },
         pulseDot: { '0%,100%': { opacity: '1' }, '50%': { opacity: '0.4' } },
+        blink:    { '0%,100%': { opacity: '1' }, '50%': { opacity: '0' } },
       },
     },
   },
