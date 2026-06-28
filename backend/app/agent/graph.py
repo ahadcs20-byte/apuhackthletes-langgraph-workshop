@@ -2,7 +2,7 @@
 graph.py — LangGraph workflow definition
 Nodes: intake → research → structure → draft → review → export
 """
-# NOTE: LangGraph only. LangChain is a transitive dependency and not imported directly.
+
 from langgraph.graph import StateGraph, END
 from app.agent.state import AgentState
 from app.agent.nodes import intake, research, structure, draft, review, export as export_node

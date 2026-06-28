@@ -346,6 +346,39 @@ async def chat(req: ChatRequest):
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    # ── Slash Commands ──────────────────────────────────────────────────────
+    if req.message.startswith("/"):
+        parts = req.message.split(maxsplit=1)
+        command = parts[0].lower()
+        args = parts[1] if len(parts) > 1 else ""
+
+        add_message(req.session_id, "user", req.message)
+        
+        if command == "/web-search":
+            return StreamingResponse(
+                _handle_slash_search(req, session, uploads, model_name, search_lim, args),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        elif command == "/draft":
+            return StreamingResponse(
+                _handle_slash_draft(req, session, uploads, model_name, search_lim, search_on, args),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        elif command == "/code":
+            return StreamingResponse(
+                _handle_slash_code(req, session, uploads, model_name, mem_limit, mem_trunc, search_lim, search_on, args),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        elif command == "/summarize":
+            return StreamingResponse(
+                _handle_slash_summarize(req, session, uploads, model_name, args),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+
     # ── New conversation turn ──────────────────────────────────────────────
     add_message(req.session_id, "user", req.message)
 
@@ -466,6 +499,122 @@ async def _handle_qa(req, session, uploads, model_name, mem_limit, mem_trunc, se
         "has_pptx": session.get("has_pptx", False),
         "outline": "", "review": "", "mode": "answer",
     })
+
+# ── Slash Command Handlers ────────────────────────────────────────────────────
+
+async def _handle_slash_search(req, session, uploads, model_name, search_lim, args):
+    yield "data: [STAGE:research]\n\n"
+    yield _sse_action("search", "tool:search", "running", f"Searching web for: {args}")
+    try:
+        results = search_web(args, limit=search_lim)
+        yield _sse(f"🔍 Found {len(results)} sources for '{args}'.\n\n")
+        for r in results:
+            yield _sse(f"- [{r['title']}]({r['url']})\n  {r.get('snippet', '')}\n\n")
+            await asyncio.sleep(0.02)
+        yield _sse_action("search", "tool:search", "complete", f"Found {len(results)} search results.")
+        
+        content = f"🔍 **Web Search Results for '{args}':**\n\n"
+        for r in results:
+            content += f"- [{r['title']}]({r['url']})\n  {r.get('snippet', '')}\n\n"
+        add_message(req.session_id, "assistant", content)
+    except Exception as e:
+        yield _sse_action("search", "tool:search", "error", f"Search failed: {e}")
+        yield _sse(f"⚠️ Search failed: {e}\n")
+        add_message(req.session_id, "assistant", f"⚠️ Search failed: {e}")
+
+    yield _sse_done({
+        "has_doc": session.get("has_doc", False),
+        "has_pptx": session.get("has_pptx", False),
+        "outline": "", "review": "", "mode": "answer",
+    })
+
+async def _handle_slash_code(req, session, uploads, model_name, mem_limit, mem_trunc, search_lim, search_on, args):
+    yield "data: [STAGE:answer]\n\n"
+    yield _sse_action("qa_think", "thinking", "running", "Analyzing code question...")
+    try:
+        upload_context = _relevant_upload_context(args, uploads)
+        memory = _recent_memory(session.get("messages", []), limit=mem_limit, truncate=mem_trunc)
+        
+        system = (
+            "You are an expert coding assistant. Provide clean, well-documented code.\n"
+            "Use markdown code blocks. Explain your solution briefly."
+        )
+        user = (
+            f"User code request:\n{args}\n\n"
+            f"Relevant uploaded snippets:\n{upload_context or 'None.'}\n\n"
+            f"Recent memory:\n{memory or 'None.'}"
+        )
+        response = await _groq_complete_async(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            model=model_name, max_tokens=2000, stream=True,
+        )
+        yield _sse_action("qa_think", "thinking", "complete", "Analysis complete.")
+        full = []
+        for chunk in response:
+            delta = chunk.choices[0].delta.content or ""
+            if delta:
+                full.append(delta)
+                yield _sse(delta)
+        assistant_text = "".join(full)
+        add_message(req.session_id, "assistant", assistant_text)
+    except Exception as e:
+        msg = f"Error during answer: {e}"
+        add_message(req.session_id, "assistant", msg)
+        yield _sse(msg)
+
+    yield _sse_done({
+        "has_doc": session.get("has_doc", False),
+        "has_pptx": session.get("has_pptx", False),
+        "outline": "", "review": "", "mode": "answer",
+    })
+
+async def _handle_slash_summarize(req, session, uploads, model_name, args):
+    yield "data: [STAGE:answer]\n\n"
+    yield _sse_action("summarize", "summarizing", "running", "Summarizing content...")
+    try:
+        file_texts = [f"--- File: {u.get('filename', 'Unknown')} ---\n{u.get('text', '')}" for u in uploads]
+        source_excerpt = "\n\n".join(file_texts)[:6000] if file_texts else ""
+        
+        if not source_excerpt:
+            msg = "No files uploaded to summarize."
+            yield _sse(msg)
+            add_message(req.session_id, "assistant", msg)
+            yield _sse_done({"has_doc": False, "has_pptx": False, "outline": "", "review": "", "mode": "answer"})
+            return
+            
+        system = "You are an expert summarizer. Summarize the provided documents concisely. Use bullet points."
+        user = f"Please summarize these documents:\n\n{source_excerpt}\n\n{args}"
+        
+        response = await _groq_complete_async(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            model=model_name, max_tokens=1500, stream=True,
+        )
+        yield _sse_action("summarize", "summarizing", "complete", "Summarization complete.")
+        full = []
+        for chunk in response:
+            delta = chunk.choices[0].delta.content or ""
+            if delta:
+                full.append(delta)
+                yield _sse(delta)
+        assistant_text = "".join(full)
+        add_message(req.session_id, "assistant", assistant_text)
+    except Exception as e:
+        msg = f"Error during summarize: {e}"
+        add_message(req.session_id, "assistant", msg)
+        yield _sse(msg)
+
+    yield _sse_done({
+        "has_doc": session.get("has_doc", False),
+        "has_pptx": session.get("has_pptx", False),
+        "outline": "", "review": "", "mode": "answer",
+    })
+
+async def _handle_slash_draft(req, session, uploads, model_name, search_lim, search_on, args):
+    req.message = args or "Draft this assignment"
+    async for item in _handle_assignment_start(req, session, uploads, model_name, search_lim, search_on):
+        yield item
+
+
 
 
 async def _handle_assignment_start(req, session, uploads, model_name, search_lim, search_on):
@@ -694,7 +843,8 @@ async def _handle_choice(req, session, uploads, model_name, search_lim, search_o
             "Use formal academic language. Use markdown headings.\n"
             "Include Introduction, all body sections, and Conclusion.\n"
             "Cite web sources as [1], [2], etc. and include a References section.\n"
-            "Aim for depth and quality."
+            "Aim for depth and quality.\n"
+            "If you need to look up a specific fact before continuing, output EXACTLY the text <search>YOUR_QUERY</search> and NOTHING ELSE on that line."
         )
         full_draft_user = (
             f"Assignment brief:\n{brief}\n\n"
@@ -708,15 +858,62 @@ async def _handle_choice(req, session, uploads, model_name, search_lim, search_o
 
         full_content = []
         try:
-            response = await _groq_complete_async(
-                [{"role": "system", "content": full_draft_system}, {"role": "user", "content": full_draft_user}],
-                model=stored_model, max_tokens=max_tokens, stream=True,
-            )
-            for chunk in response:
-                delta = chunk.choices[0].delta.content or ""
-                if delta:
-                    full_content.append(delta)
-                    yield _sse(delta)
+            messages = [{"role": "system", "content": full_draft_system}, {"role": "user", "content": full_draft_user}]
+            
+            while True:
+                response = await _groq_complete_async(
+                    messages,
+                    model=stored_model, max_tokens=max_tokens, stream=True,
+                )
+                
+                chunk_buffer = ""
+                interrupted_for_search = False
+                
+                for chunk in response:
+                    delta = chunk.choices[0].delta.content or ""
+                    if not delta: continue
+                    chunk_buffer += delta
+                    
+                    if "<search>" in chunk_buffer:
+                        if "</search>" in chunk_buffer:
+                            start = chunk_buffer.find("<search>") + 8
+                            end = chunk_buffer.find("</search>")
+                            query = chunk_buffer[start:end].strip()
+                            
+                            before_search = chunk_buffer[:chunk_buffer.find("<search>")]
+                            if before_search:
+                                full_content.append(before_search)
+                                yield _sse(before_search)
+                            
+                            yield _sse_action("auto_search", "tool:search", "running", f"Auto-searching: {query}")
+                            try:
+                                results = search_web(query, limit=3)
+                                search_res = "\n".join(f"- {r['title']}: {r.get('snippet', '')}" for r in results)
+                                yield _sse_action("auto_search", "tool:search", "complete", f"Found {len(results)} results.")
+                            except Exception as e:
+                                search_res = f"Search failed: {e}"
+                                yield _sse_action("auto_search", "tool:search", "error", search_res)
+                            
+                            messages.append({"role": "assistant", "content": "".join(full_content)})
+                            messages.append({"role": "user", "content": f"Search Results for '{query}':\n{search_res}\n\nContinue drafting from where you left off. Do not repeat what you already wrote."})
+                            
+                            interrupted_for_search = True
+                            break
+                    else:
+                        # Safe flush if no partial search tag
+                        if not chunk_buffer.endswith("<") and "<" not in chunk_buffer[-8:]:
+                            full_content.append(chunk_buffer)
+                            yield _sse(chunk_buffer)
+                            chunk_buffer = ""
+                
+                if interrupted_for_search:
+                    continue
+                
+                if chunk_buffer and "<search>" not in chunk_buffer:
+                    full_content.append(chunk_buffer)
+                    yield _sse(chunk_buffer)
+                break
+                
         except Exception as e:
             fallback = f"*(Full draft error: {e})*"
             full_content = [fallback]

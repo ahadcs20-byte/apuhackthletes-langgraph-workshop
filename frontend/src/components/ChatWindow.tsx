@@ -49,6 +49,13 @@ const STAGE_ICONS: Record<StageName, string> = {
   intake: '📋', research: '🔍', structure: '🗂️', draft: '✍️', review: '✅', export: '📦',
 }
 
+const SLASH_COMMANDS = [
+  { id: 'web-search', label: 'Web Search', icon: '🔍', desc: 'Search the web for info' },
+  { id: 'draft', label: 'Draft', icon: '✍️', desc: 'Jump straight to drafting' },
+  { id: 'code', label: 'Code', icon: '💻', desc: 'Ask a coding question' },
+  { id: 'summarize', label: 'Summarize', icon: '📝', desc: 'Summarize context or files' },
+]
+
 interface Props {
   session: SessionInfo
   onSessionUpdated: () => void
@@ -95,12 +102,21 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
   const [error, setError] = useState('')
   const [isDragging, setIsDragging] = useState(false)
   const [previewFile, setPreviewFile] = useState<UploadedResource | null>(null)
-  const [showMindmap, setShowMindmap] = useState(false)
   const [fullMindmap, setFullMindmap] = useState(false)
   const [memories, setMemories] = useState<MemoryInfo[]>(session.memories || [])
   const [newMemory, setNewMemory] = useState('')
   const [isBranching, setIsBranching] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(true)
+  const [workspaceTab, setWorkspaceTab] = useState<'text' | 'map'>('text')
+
+  // Slash commands state
+  const [showCommands, setShowCommands] = useState(false)
+  const [commandQuery, setCommandQuery] = useState('')
+  const [commandIndex, setCommandIndex] = useState(0)
+
+  const filteredCommands = useMemo(() => {
+    return SLASH_COMMANDS.filter(cmd => cmd.id.includes(commandQuery) || cmd.label.toLowerCase().includes(commandQuery))
+  }, [commandQuery])
 
   // Confirm modal state
   const [confirmModal, setConfirmModal] = useState<{
@@ -121,6 +137,36 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
   const showPipeline = activeStage !== null || pipelineDone
   const statuses = useMemo(() => stageStatuses(activeStage, pipelineDone), [activeStage, pipelineDone])
   const workspaceVersion = `${session.updated_at}-${session.uploads.length}-${session.memories?.length ?? 0}-${session.outline.length}-${session.review.length}`
+
+  const allFiles = useMemo(() => {
+    return [...session.uploads.map(u => u.filename), ...pendingFiles.map(f => f.name)]
+  }, [session.uploads, pendingFiles])
+
+  const quickActions = useMemo(() => {
+    if (allFiles.length === 0) return []
+    const actions = []
+    
+    // Check for PDF/TXT
+    if (allFiles.some(f => f.toLowerCase().endsWith('.pdf') || f.toLowerCase().endsWith('.txt') || f.toLowerCase().endsWith('.csv'))) {
+      actions.push({ label: '📄 Summarize Document', command: '/summarize ' })
+    }
+    // Check for DOCX/PPTX
+    if (allFiles.some(f => f.toLowerCase().endsWith('.docx') || f.toLowerCase().endsWith('.pptx'))) {
+      actions.push({ label: '📝 Critique Draft', command: '/draft critique ' })
+    }
+    // Check for Rubric
+    if (allFiles.some(f => f.toLowerCase().includes('rubric') || f.toLowerCase().includes('criteria'))) {
+      actions.push({ label: '📋 Extract Rubric', command: '/draft extract rubric ' })
+    }
+    
+    // Fallback if none match
+    if (actions.length === 0) {
+      actions.push({ label: '📝 Summarize', command: '/summarize ' })
+      actions.push({ label: '🗂️ Extract Outline', command: '/draft extract outline ' })
+    }
+    
+    return actions
+  }, [allFiles])
 
   // Sync messages from DB, preserving local-only transient messages
   useEffect(() => {
@@ -210,9 +256,35 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
   }
 
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(e.target.value)
+    const val = e.target.value
+    setInput(val)
     e.target.style.height = 'auto'
     e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`
+
+    const lastSlashIdx = val.lastIndexOf('/')
+    if (lastSlashIdx >= 0) {
+      const isStart = lastSlashIdx === 0 || val[lastSlashIdx - 1] === ' ' || val[lastSlashIdx - 1] === '\n'
+      if (isStart) {
+        setShowCommands(true)
+        setCommandQuery(val.slice(lastSlashIdx + 1).toLowerCase())
+        setCommandIndex(0)
+      } else {
+        setShowCommands(false)
+      }
+    } else {
+      setShowCommands(false)
+    }
+  }
+
+  const applyCommand = (cmd: typeof SLASH_COMMANDS[0]) => {
+    const lastSlashIdx = input.lastIndexOf('/')
+    if (lastSlashIdx >= 0) {
+      const before = input.slice(0, lastSlashIdx)
+      const newInput = before + `/${cmd.id} `
+      setInput(newInput)
+    }
+    setShowCommands(false)
+    textRef.current?.focus()
   }
 
   const addPendingFiles = (files: FileList | null) => {
@@ -231,6 +303,18 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
     }
     await onSessionUpdated()
     window.setTimeout(() => onSessionUpdated(), 5000)
+  }
+
+  const stopGenerating = () => {
+    if (cleanupRef.current) {
+      cleanupRef.current()
+      setTyping(false)
+      setError('Generation paused.')
+      
+      // Stop and Steer
+      setInput('/draft ')
+      textRef.current?.focus()
+    }
   }
 
   // ── Send ─────────────────────────────────────────────────────────────────────
@@ -431,6 +515,27 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
   }
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (showCommands && filteredCommands.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setCommandIndex((i) => (i + 1) % filteredCommands.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setCommandIndex((i) => (i - 1 + filteredCommands.length) % filteredCommands.length)
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        applyCommand(filteredCommands[commandIndex])
+        return
+      }
+      if (e.key === 'Escape') {
+        setShowCommands(false)
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
   }
 
@@ -524,11 +629,25 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
         </header>
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6 scrollbar-hide">
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6 scrollbar-hide relative">
           {messages.map(m => (
             <MessageBubble key={m.id} message={m} onChoiceSelect={handleChoiceSelect} />
           ))}
           <AnimatePresence>{typing && <TypingIndicator />}</AnimatePresence>
+          
+          {/* Stop Generating Button */}
+          {typing && (
+            <div className="flex justify-center sticky bottom-2 pointer-events-none mt-2">
+              <button 
+                onClick={stopGenerating}
+                className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 bg-white border border-ink-200 rounded-full shadow-sm text-[11px] font-semibold text-ink-600 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors"
+              >
+                <div className="w-2 h-2 rounded-[1px] bg-current" />
+                Stop generating
+              </button>
+            </div>
+          )}
+          
           <div ref={bottomRef} />
         </div>
 
@@ -575,6 +694,22 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
 
         {/* Input bar */}
         <div className="px-6 pb-4 pt-3 border-t border-ink-100 bg-white shrink-0 shadow-lg">
+          {/* Quick Action Chips */}
+          {quickActions.length > 0 && (
+            <div className="flex gap-2 mb-3 overflow-x-auto scrollbar-hide">
+              <span className="text-[10px] font-bold text-ink-400 uppercase flex items-center pr-1 shrink-0">Quick Actions</span>
+              {quickActions.map(action => (
+                <button 
+                  key={action.label} 
+                  onClick={() => setInput(action.command)} 
+                  className="shrink-0 px-2.5 py-1 text-[11px] font-medium bg-white border border-ink-100 rounded-full text-ink-600 hover:text-amber-600 hover:border-amber-200 transition-colors"
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {pendingFiles.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-2">
               {pendingFiles.map((file, i) => (
@@ -589,7 +724,36 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
             </div>
           )}
 
-          <div className="border border-ink-100 rounded-xl bg-white shadow-sm focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-400/12 transition-all duration-150 flex items-end gap-2 px-3 py-2">
+          <div className="relative border border-ink-100 rounded-xl bg-white shadow-sm focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-400/12 transition-all duration-150 flex items-end gap-2 px-3 py-2">
+            {/* Command Menu Popup */}
+            <AnimatePresence>
+              {showCommands && filteredCommands.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  transition={{ duration: 0.15 }}
+                  className="absolute bottom-[calc(100%+8px)] left-0 w-64 bg-white border border-ink-100 rounded-xl shadow-xl overflow-hidden z-50"
+                >
+                  <div className="p-1.5 space-y-0.5">
+                    {filteredCommands.map((cmd, i) => (
+                      <button
+                        key={cmd.id}
+                        onClick={() => applyCommand(cmd)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors ${i === commandIndex ? 'bg-amber-50' : 'hover:bg-ink-50'
+                          }`}
+                      >
+                        <span className="text-sm">{cmd.icon}</span>
+                        <div>
+                          <div className="text-[12px] font-semibold text-ink-900">/{cmd.id}</div>
+                          <div className="text-[10px] text-ink-400">{cmd.desc}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
             <label
               id="btn-attach"
               aria-disabled={uploading}
@@ -650,13 +814,13 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
                   <span className="text-xs font-bold uppercase tracking-wider text-ink-900">Workspace</span>
                 </div>
                 <div className="flex items-center gap-1 bg-ink-50 p-0.5 rounded-lg border border-ink-100">
-                  <button onClick={() => setShowMindmap(false)} className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-md transition-all ${!showMindmap ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-400 hover:text-ink-600'}`}>Text</button>
-                  <button onClick={() => setShowMindmap(true)} className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-md transition-all ${showMindmap ? 'bg-white text-amber-700 shadow-sm' : 'text-ink-400 hover:text-ink-600'}`}>Map</button>
+                  <button onClick={() => setWorkspaceTab('text')} className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-md transition-all ${workspaceTab === 'text' ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-400 hover:text-ink-600'}`}>Text</button>
+                  <button onClick={() => setWorkspaceTab('map')} className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-md transition-all ${workspaceTab === 'map' ? 'bg-white text-amber-700 shadow-sm' : 'text-ink-400 hover:text-ink-600'}`}>Map</button>
                 </div>
               </div>
 
               <div className="p-4 flex flex-col gap-4">
-                {showMindmap ? (
+                {workspaceTab === 'map' ? (
                   <div className="space-y-2">
                     <p className="text-[10px] text-ink-400 font-bold uppercase tracking-wider px-1">Knowledge Graph</p>
                     <ReactFlowProvider>
