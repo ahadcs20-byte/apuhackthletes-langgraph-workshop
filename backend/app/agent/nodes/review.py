@@ -1,14 +1,17 @@
 """
-review.py — Node 5: Rubric alignment check using Groq.
+review.py — Node 5: Rubric alignment check using LLM.
 Scores the draft against rubric, flags weak sections,
 and decides whether to proceed to export or revise.
 """
 import os
+import re
 import json
-from groq import Groq
 from app.agent.state import AgentState
+from app.utils.llm import get_chat_model
+from app.utils.logger import get_logger
 
-_client = Groq(api_key=os.getenv("GROQ_API_KEY", ""))
+logger = get_logger(__name__)
+
 _MODEL  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 
 _SYSTEM = """You are an academic quality reviewer.
@@ -26,11 +29,28 @@ Return ONLY valid JSON:
 Set "pass" to true if overall_score >= 70, otherwise false."""
 
 
+def _parse_json_safe(text: str) -> dict:
+    """Strip both complete and incomplete <think> blocks and code fences, then parse JSON."""
+    text = re.sub(r"<think>[\s\S]*?<\/think>", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"<think>[\s\S]*$", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"\s*```$", "", text).strip()
+    start = text.find("{")
+    end   = text.rfind("}")
+    if start >= 0 and end >= start:
+        text = text[start:end + 1]
+    return json.loads(text)
+
+
 def run(state: AgentState) -> dict:
     draft  = state.get("draft_text", "")
     rubric = state.get("rubric",     "")
+    session_id = state.get("session_id")
+
+    logger.info(f"Running review node for session: {session_id}")
 
     if not rubric:
+        logger.info("No rubric provided - skipping alignment check, exporting directly.")
         return {
             "review_notes": "No rubric provided — skipping alignment check. Proceeding to export.",
             "next_node":    "export",
@@ -44,17 +64,13 @@ def run(state: AgentState) -> dict:
 
     try:
         model = state.get("model", _MODEL)
-        resp = _client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": _SYSTEM},
-                {"role": "user",   "content": user_content},
-            ],
-            response_format={"type": "json_object"},
-            temperature=0.2,
-            max_tokens=800,
-        )
-        data  = json.loads(resp.choices[0].message.content)
+        llm = get_chat_model(model, temperature=0.2, max_tokens=2048)
+        logger.info(f"Invoking rubric alignment review LLM with model: {model}")
+        resp = llm.invoke([
+            {"role": "system", "content": _SYSTEM},
+            {"role": "user",   "content": user_content},
+        ])
+        data  = _parse_json_safe(resp.content or "{}")
         score = data.get("overall_score", 75)
         passed = data.get("pass", True)
         summary = data.get("summary", "")
@@ -70,8 +86,10 @@ def run(state: AgentState) -> dict:
             review_notes += f"\n\n{summary}"
 
         next_node = "export"  # always export; revision loop can be added later
+        logger.info(f"Review completed. Score: {score}/100, Passed: {passed}")
 
     except Exception as e:
+        logger.error(f"Review node failed, falling back: {e}")
         review_notes = f"Review could not complete: {e}. Proceeding to export."
         next_node    = "export"
         score        = 75

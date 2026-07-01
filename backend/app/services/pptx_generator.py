@@ -2,12 +2,14 @@
 pptx_generator.py - Build a PowerPoint slide deck from generated content.
 """
 import re
-
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 DARK_BG = RGBColor(0x0F, 0x17, 0x2A)
@@ -17,10 +19,17 @@ SUBTEXT = RGBColor(0xCB, 0xD5, 0xE1)
 
 
 def build_pptx(outline: str, output_path: str, draft: str = "") -> None:
+    logger.info(f"Building PowerPoint presentation output to: {output_path}")
     prs = Presentation()
     prs.slide_width = Inches(13.33)
     prs.slide_height = Inches(7.5)
     blank_layout = prs.slide_layouts[6]
+
+    # Strip Qwen <think> blocks (both closed and unclosed)
+    outline = re.sub(r"<think>[\s\S]*?<\/think>", "", outline, flags=re.IGNORECASE)
+    outline = re.sub(r"<think>[\s\S]*$", "", outline, flags=re.IGNORECASE).strip()
+    draft = re.sub(r"<think>[\s\S]*?<\/think>", "", draft, flags=re.IGNORECASE)
+    draft = re.sub(r"<think>[\s\S]*$", "", draft, flags=re.IGNORECASE).strip()
 
     sections = _sections_from_draft(draft) or _sections_from_outline(outline)
     _add_title_slide(prs, blank_layout, "Assignment Presentation", "Generated from your active session")
@@ -31,6 +40,7 @@ def build_pptx(outline: str, output_path: str, draft: str = "") -> None:
 
     _add_title_slide(prs, blank_layout, "Thank You", "Questions?")
     prs.save(output_path)
+    logger.info(f"PowerPoint presentation saved successfully to: {output_path}")
 
 
 def _sections_from_outline(outline: str) -> list[tuple[str, str]]:

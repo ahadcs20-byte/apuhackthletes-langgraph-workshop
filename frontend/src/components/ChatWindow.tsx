@@ -145,7 +145,7 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
   const quickActions = useMemo(() => {
     if (allFiles.length === 0) return []
     const actions = []
-    
+
     // Check for PDF/TXT
     if (allFiles.some(f => f.toLowerCase().endsWith('.pdf') || f.toLowerCase().endsWith('.txt') || f.toLowerCase().endsWith('.csv'))) {
       actions.push({ label: '📄 Summarize Document', command: '/summarize ' })
@@ -158,13 +158,13 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
     if (allFiles.some(f => f.toLowerCase().includes('rubric') || f.toLowerCase().includes('criteria'))) {
       actions.push({ label: '📋 Extract Rubric', command: '/draft extract rubric ' })
     }
-    
+
     // Fallback if none match
     if (actions.length === 0) {
       actions.push({ label: '📝 Summarize', command: '/summarize ' })
       actions.push({ label: '🗂️ Extract Outline', command: '/draft extract outline ' })
     }
-    
+
     return actions
   }, [allFiles])
 
@@ -172,10 +172,13 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
   useEffect(() => {
     setMessages(prev => {
       const dbMsgs = toMessages(session)
-      const localOnly = prev.filter(m => localOnlyIdsRef.current.has(m.id))
-      if (session.messages.length > 0) {
-        localOnlyIdsRef.current.clear()
-        return dbMsgs
+      const dbIds = new Set(dbMsgs.map(m => m.id))
+      // Keep any local-only messages (streaming bubbles, choice cards) that
+      // haven't been persisted to DB yet. Once they appear in DB, they'll be
+      // replaced by the DB version and removed from localOnlyIds.
+      const localOnly = prev.filter(m => localOnlyIdsRef.current.has(m.id) && !dbIds.has(m.id))
+      for (const id of [...localOnlyIdsRef.current]) {
+        if (dbIds.has(id)) localOnlyIdsRef.current.delete(id)
       }
       return [...dbMsgs, ...localOnly]
     })
@@ -300,9 +303,11 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
     if (summary.mode !== 'choice') {
       setPipelineDone(true)
       if (summary.mode !== 'answer') setActiveStage('export')
+      // Only sync from DB when the pipeline has actually persisted something.
+      // In 'choice' mode the backend is still mid-flight — the DB hasn't changed,
+      // so calling onSessionUpdated() would wipe the locally-streamed draft bubble.
+      await onSessionUpdated()
     }
-    await onSessionUpdated()
-    window.setTimeout(() => onSessionUpdated(), 5000)
   }
 
   const stopGenerating = () => {
@@ -310,7 +315,7 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       cleanupRef.current()
       setTyping(false)
       setError('Generation paused.')
-      
+
       // Stop and Steer
       setInput('/draft ')
       textRef.current?.focus()
@@ -348,6 +353,8 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       if (!text) return
       if (!assistantId) {
         assistantId = crypto.randomUUID()
+        // Track so the session sync effect won't wipe it before it's saved to DB
+        localOnlyIdsRef.current.add(assistantId)
         setTyping(false)
         setMessages(prev => [
           ...prev,
@@ -410,7 +417,12 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       summary => {
         cleanupRef.current = null
         pendingSummary = summary
-        flushQueuedText(false)
+        // Flush remaining text, then finish. If queue already empty, finish immediately.
+        if (queuedText) {
+          flushQueuedText(false)
+        } else {
+          finishIfReady()
+        }
       },
       err => {
         cleanupRef.current = null
@@ -427,8 +439,24 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       stage => { if (STAGES.includes(stage as StageName)) setActiveStage(stage as StageName) },
       config,
       (choice: AgentChoice) => {
+        // Flush ALL remaining queued text immediately before showing the choice bubble.
+        // This guarantees text always appears complete before the choice card.
+        stopVisualStream()
+        if (queuedText) {
+          appendAssistantText(queuedText)
+          queuedText = ''
+        }
+        // Mark the current streaming bubble as done
+        if (assistantId) {
+          setMessages(prev => prev.map(m =>
+            m.id === assistantId ? { ...m, isStreaming: false } : m
+          ))
+        }
+        // Now add the choice bubble
+        const choiceId = crypto.randomUUID()
+        localOnlyIdsRef.current.add(choiceId)
         setMessages(prev => [...prev, {
-          id: crypto.randomUUID(), role: 'choice', content: '', timestamp: new Date(), choice,
+          id: choiceId, role: 'choice', content: '', timestamp: new Date(), choice,
         }])
       },
       (action: AgentAction) => {
@@ -634,11 +662,11 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
             <MessageBubble key={m.id} message={m} onChoiceSelect={handleChoiceSelect} />
           ))}
           <AnimatePresence>{typing && <TypingIndicator />}</AnimatePresence>
-          
+
           {/* Stop Generating Button */}
           {typing && (
             <div className="flex justify-center sticky bottom-2 pointer-events-none mt-2">
-              <button 
+              <button
                 onClick={stopGenerating}
                 className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 bg-white border border-ink-200 rounded-full shadow-sm text-[11px] font-semibold text-ink-600 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors"
               >
@@ -647,7 +675,7 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
               </button>
             </div>
           )}
-          
+
           <div ref={bottomRef} />
         </div>
 
@@ -699,9 +727,9 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
             <div className="flex gap-2 mb-3 overflow-x-auto scrollbar-hide">
               <span className="text-[10px] font-bold text-ink-400 uppercase flex items-center pr-1 shrink-0">Quick Actions</span>
               {quickActions.map(action => (
-                <button 
-                  key={action.label} 
-                  onClick={() => setInput(action.command)} 
+                <button
+                  key={action.label}
+                  onClick={() => setInput(action.command)}
                   className="shrink-0 px-2.5 py-1 text-[11px] font-medium bg-white border border-ink-100 rounded-full text-ink-600 hover:text-amber-600 hover:border-amber-200 transition-colors"
                 >
                   {action.label}

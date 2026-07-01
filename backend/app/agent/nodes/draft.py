@@ -1,12 +1,15 @@
 """
-draft.py — Node 4: Generate full document content using Groq.
+draft.py — Node 4: Generate full document content using LLM.
 Maintains academic register appropriate to the detected level.
 """
 import os
-from groq import Groq
+import re
 from app.agent.state import AgentState
+from app.utils.llm import get_chat_model
+from app.utils.logger import get_logger
 
-_client = Groq(api_key=os.getenv("GROQ_API_KEY", ""))
+logger = get_logger(__name__)
+
 _MODEL  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 
 _SYSTEM = """You are an expert academic writer.
@@ -26,6 +29,9 @@ def run(state: AgentState) -> dict:
     file_texts = state.get("file_texts", [])
     model   = state.get("model", _MODEL)
     search_results = state.get("search_results", [])
+    session_id = state.get("session_id")
+
+    logger.info(f"Running draft node for session: {session_id}")
 
     source_excerpt = "\n\n---\n\n".join(file_texts[:2])[:4000] if file_texts else ""
     
@@ -48,17 +54,19 @@ def run(state: AgentState) -> dict:
         user_content += f"\n\n{search_context}"
 
     try:
-        resp = _client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": _SYSTEM},
-                {"role": "user",   "content": user_content},
-            ],
-            temperature=0.5,
-            max_tokens=3000,
-        )
-        draft = resp.choices[0].message.content or ""
+        llm = get_chat_model(model, temperature=0.5, max_tokens=4000)
+        logger.info(f"Invoking draft synthesis LLM with model: {model}")
+        resp = llm.invoke([
+            {"role": "system", "content": _SYSTEM},
+            {"role": "user",   "content": user_content},
+        ])
+        raw_draft = resp.content or ""
+        # Strip both complete and incomplete think blocks
+        draft = re.sub(r"<think>[\s\S]*?<\/think>", "", raw_draft, flags=re.IGNORECASE)
+        draft = re.sub(r"<think>[\s\S]*$", "", draft, flags=re.IGNORECASE).strip()
+        logger.info("Draft synthesis completed successfully.")
     except Exception as e:
+        logger.error(f"Draft node execution failure, using fallback: {e}")
         draft = (
             "# Draft\n\n"
             "## Introduction\n"
@@ -76,4 +84,3 @@ def run(state: AgentState) -> dict:
         "draft_text": draft,
         "messages":   [f"[Draft] Document drafted ({len(draft.split())} words). Ready for review."],
     }
-

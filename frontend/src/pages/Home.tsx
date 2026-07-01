@@ -262,10 +262,10 @@ function SettingsView({
   const modelOptions = [
     { value: '', label: `Backend default (${backendModel || 'loading...'})` },
     { value: 'qwen/qwen3-32b', label: 'Qwen 3 32B' },
+    { value: 'qwen/qwen3.6-27b', label: 'Qwen 3.6 27B' },
     { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Versatile)' },
-    { value: 'mixtral-8x7b-32768', label: 'Mixtral 8x7B (Long Context)' },
     { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B (Fast)' },
-    { value: 'gemma2-9b-it', label: 'Gemma 2 9B (Google)' },
+    { value: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B' },
   ]
 
   const handleChange = (key: keyof AgenticSettings, value: unknown) => {
@@ -340,7 +340,7 @@ function SettingsView({
                 <span className="font-semibold text-ink-700">Message Truncation</span>
                 <span className="font-mono text-amber-600 font-semibold bg-amber-50 px-2 py-0.5 rounded">{settings.memory_truncate} chars</span>
               </div>
-              <input type="range" min="300" max="5000" step="100" value={settings.memory_truncate}
+              <input type="range" min="300" max="20000" step="100" value={settings.memory_truncate}
                 onChange={e => handleChange('memory_truncate', parseInt(e.target.value))}
                 className="w-full accent-amber-500 h-1.5 bg-ink-100 rounded-lg appearance-none cursor-pointer" />
             </div>
