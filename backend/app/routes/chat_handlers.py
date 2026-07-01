@@ -1,3 +1,4 @@
+from app.services.query_extractor import extract_search_query
 import asyncio
 import json
 import re
@@ -353,16 +354,20 @@ async def _handle_qa(req: ChatRequest, session: dict, uploads: list, model_name:
 async def _handle_slash_search(req: ChatRequest, session: dict, uploads: list, model_name: str, search_lim: int, args: str):
     logger.info(f"Slash search started for query: '{args}' in session: {req.session_id}")
     yield "data: [STAGE:research]\n\n"
-    yield _sse_action("search", "tool:search", "running", f"Searching web for: {args}")
+
+    yield _sse_action("search", "tool:search", "running", "Analyzing your request...")
+    clean_query = extract_search_query(args, model_name=model_name)
+
+    yield _sse_action("search", "tool:search", "running", f"Searching web for: {clean_query}")
     try:
-        results = search_web(args, limit=search_lim)
-        yield _sse(f"🔍 Found {len(results)} sources for '{args}'.\n\n")
+        results = search_web(clean_query, limit=search_lim)
+        yield _sse(f"🔍 Found {len(results)} sources for '{clean_query}'.\n\n")
         for r in results:
             yield _sse(f"- [{r['title']}]({r['url']})\n  {r.get('snippet', '')}\n\n")
             await asyncio.sleep(0.02)
         yield _sse_action("search", "tool:search", "complete", f"Found {len(results)} search results.")
-        
-        content = f"🔍 **Web Search Results for '{args}':**\n\n"
+
+        content = f"🔍 **Web Search Results for '{clean_query}':**\n\n"
         for r in results:
             content += f"- [{r['title']}]({r['url']})\n  {r.get('snippet', '')}\n\n"
         add_message(req.session_id, "assistant", content)
@@ -646,9 +651,8 @@ async def _handle_choice(req: ChatRequest, session: dict, uploads: list, model_n
         return
 
     # ── Handle depth / citations / any other intermediate choice → full pipeline ──
-    # Note: "search_web" is handled in the block above (with its own return).
     if choice_id in ("output_depth", "add_citations", "include_citations"):
-        # Map choice_value to max_tokens — fallback to 4096 (the Groq per-model hard cap)
+        # Map choice_value to max_tokens — fallback to 4096
         depth_map = {"draft": 3000, "full": 4096, "complete": 4096}
         max_tokens = depth_map.get(choice_value, 4096)
 
