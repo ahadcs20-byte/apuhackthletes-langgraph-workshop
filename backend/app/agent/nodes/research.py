@@ -11,7 +11,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_MODEL  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+_MODEL  = os.getenv("GROQ_MODEL", "qwen/qwen3-32b")
 
 _SYSTEM = """You are a research assistant for academic assignments.
 Given an assignment brief and any uploaded source texts or web research findings, identify the key themes.

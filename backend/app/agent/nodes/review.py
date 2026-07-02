@@ -12,7 +12,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_MODEL  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+_MODEL  = os.getenv("GROQ_MODEL", "qwen/qwen3-32b")
 
 _SYSTEM = """You are an academic quality reviewer.
 Check the draft against the rubric criteria and provide structured feedback.
@@ -85,7 +85,7 @@ def run(state: AgentState) -> dict:
         if summary:
             review_notes += f"\n\n{summary}"
 
-        next_node = "export"  # always export; revision loop can be added later
+        next_node = "export"
         logger.info(f"Review completed. Score: {score}/100, Passed: {passed}")
 
     except Exception as e:

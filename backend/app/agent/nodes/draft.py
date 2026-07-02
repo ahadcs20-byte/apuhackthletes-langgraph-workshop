@@ -10,7 +10,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_MODEL  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+_MODEL  = os.getenv("GROQ_MODEL", "qwen/qwen3-32b")
 
 _SYSTEM = """You are an expert academic writer.
 Write a full, well-structured academic document based on the brief, rubric, outline, and search results provided.

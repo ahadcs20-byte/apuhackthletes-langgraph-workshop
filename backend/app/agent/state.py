@@ -2,7 +2,7 @@
 state.py — LangGraph AgentState definition
 All nodes read from and write to this shared state object.
 """
-from typing import TypedDict, Annotated, Sequence
+from typing import TypedDict, Annotated
 import operator
 
 

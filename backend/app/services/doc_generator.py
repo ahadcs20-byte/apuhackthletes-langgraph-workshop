@@ -89,7 +89,7 @@ def build_docx(draft: str, output_path: str) -> None:
       - **bold** spans
     """
     logger.info(f"Building Word document output to: {output_path}")
-    # Strip Qwen <think> blocks (both closed and unclosed)
+
     draft = re.sub(r"<think>[\s\S]*?<\/think>", "", draft, flags=re.IGNORECASE)
     draft = re.sub(r"<think>[\s\S]*$", "", draft, flags=re.IGNORECASE).strip()
     # Convert bare URLs in reference lines to markdown link format so they get hyperlinked

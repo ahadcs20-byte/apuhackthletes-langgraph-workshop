@@ -303,9 +303,6 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
     if (summary.mode !== 'choice') {
       setPipelineDone(true)
       if (summary.mode !== 'answer') setActiveStage('export')
-      // Only sync from DB when the pipeline has actually persisted something.
-      // In 'choice' mode the backend is still mid-flight — the DB hasn't changed,
-      // so calling onSessionUpdated() would wipe the locally-streamed draft bubble.
       await onSessionUpdated()
     }
   }
@@ -353,7 +350,6 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       if (!text) return
       if (!assistantId) {
         assistantId = crypto.randomUUID()
-        // Track so the session sync effect won't wipe it before it's saved to DB
         localOnlyIdsRef.current.add(assistantId)
         setTyping(false)
         setMessages(prev => [
@@ -427,7 +423,6 @@ export default function ChatWindow({ session, onSessionUpdated, onBranchComplete
       err => {
         cleanupRef.current = null
         flushQueuedText(true)
-        // Clear streaming flag on error so cursor disappears
         if (assistantId) {
           setMessages(prev => prev.map(m =>
             m.id === assistantId ? { ...m, isStreaming: false } : m

@@ -23,7 +23,6 @@ export default function ConfirmModal({
     if (open) confirmRef.current?.focus()
   }, [open])
 
-  // Close on Escape
   useEffect(() => {
     if (!open) return
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }

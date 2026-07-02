@@ -14,7 +14,7 @@ from app.routes import chat, upload, export, sessions
 DEFAULT_GROQ_MODEL = "qwen/qwen3-32b"
 
 app = FastAPI(
-    title="Hackthletes API",
+    title="AI Assignment Helper API",
     description="AI Assignment Helper powered by LangGraph + Groq",
     version="0.1.0",
 )

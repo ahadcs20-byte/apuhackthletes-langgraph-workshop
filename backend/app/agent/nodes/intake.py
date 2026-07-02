@@ -11,7 +11,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_MODEL  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+_MODEL  = os.getenv("GROQ_MODEL", "qwen/qwen3-32b")
 
 _SYSTEM = """You are an academic assignment assistant.
 Extract structured information from the user's message and any uploaded file text.
@@ -73,7 +73,6 @@ def run(state: AgentState) -> dict:
         logger.info(f"Intake node parsing succeeded: {meta}")
     except Exception as e:
         logger.error(f"Intake parsing failed, falling back: {e}")
-        # Graceful fallback so the pipeline never crashes on LLM errors
         brief  = user_message
         rubric = ""
         meta   = f"(LLM error: {e})"

@@ -42,10 +42,8 @@ def build_graph() -> StateGraph:
 def _route_after_review(state: AgentState) -> str:
     """
     Route to 'export' if review passes, or 'draft' if a revision is needed.
-    TODO: implement rubric alignment scoring to decide automatically.
     """
     return state.get("next_node", "export")
 
 
-# Compiled singleton — import this in routes
 agent_graph = build_graph()

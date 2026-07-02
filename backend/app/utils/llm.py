@@ -14,8 +14,7 @@ def get_chat_model(
     model = model_name or os.getenv("GROQ_MODEL", "qwen/qwen3-32b")
     provider = "groq"
     
-    # Clamp max_tokens to at most 4096 to prevent triggering Groq TPM rate limits.
-    # Groq models have a maximum output limit of 4096 tokens anyway.
+    # Clamp max_tokens = 4096
     if max_tokens is not None:
         clamped_max_tokens = min(max_tokens, 4096)
     else:

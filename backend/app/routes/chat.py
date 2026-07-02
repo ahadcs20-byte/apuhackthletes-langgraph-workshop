@@ -36,7 +36,6 @@ async def chat(req: ChatRequest):
     session = ensure_session(req.session_id)
     uploads = session.get("uploads", [])
 
-    # Resolve settings
     model_name = req.model or _MODEL
     mem_limit = req.memory_limit or 8
     mem_trunc = req.memory_truncate or 900

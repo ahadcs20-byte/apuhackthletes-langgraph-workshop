@@ -105,7 +105,7 @@ export default function Home() {
     })
   }
 
-  // Called by ChatWindow when a branch is created — refresh everything + navigate
+  // Called by ChatWindow when a branch is created
   const handleBranchComplete = async (newSessionId: string) => {
     const all = await refreshAllSessions()
     const found = all.find(s => s.session_id === newSessionId)

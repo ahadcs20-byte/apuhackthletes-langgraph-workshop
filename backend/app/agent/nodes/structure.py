@@ -10,7 +10,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_MODEL  = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+_MODEL  = os.getenv("GROQ_MODEL", "qwen/qwen3-32b")
 
 _SYSTEM = """You are an academic writing expert.
 Given an assignment brief, rubric criteria, and research themes, create a detailed document outline.

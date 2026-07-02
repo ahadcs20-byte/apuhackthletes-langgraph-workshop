@@ -1,82 +1,168 @@
-# Hackthletes — AI Assignment Helper
+# Hackthletes - AI Assignment Helper
 
-> Intelligent assignment helper agent built on **LangGraph** + **Groq**.  
-> Upload a brief, rubric, or draft → get a polished Word document and slide deck.
+Hackthletes is an AI-powered assignment helper that can work with prompts, rubrics, notes, and uploaded resources to produce structured academic drafts and exportable deliverables.
 
----
+The project is split into two apps:
 
-## Stack
+- `backend/` - FastAPI API powered by LangGraph, Groq, file parsing, and document export tools.
+- `frontend/` - React, TypeScript, Vite, and TailwindCSS web interface.
+
+## Features
+
+- Chat-based assignment workflow.
+- Upload support for PDF, DOCX, CSV, and TXT files.
+- Web-assisted research through Tavily when configured.
+- AI drafting, review, and refinement pipeline.
+- Export generated work as Word documents or PowerPoint decks.
+
+## Tech Stack
 
 | Layer | Tech |
-|---|---|
-| Frontend | React + Vite + TypeScript + TailwindCSS v3 |
-| Backend | FastAPI + LangGraph |
-| LLM | Groq API (`llama-3.3-70b-versatile`) |
-| Docs | python-docx, python-pptx |
-| Parsing | pypdf, python-docx, pandas |
+| --- | --- |
+| Frontend | React, Vite, TypeScript, TailwindCSS |
+| Backend | FastAPI, LangGraph |
+| LLM | Groq |
+| Search | Tavily |
+| Parsing | pypdf, python-docx, pandas, openpyxl |
+| Export | python-docx, python-pptx |
+| Python tooling | uv |
 
----
+## Prerequisites
 
-## Quick Start
+- Node.js 18 or newer.
+- npm.
+- Python 3.11 or newer.
+- uv for Python dependency management.
+- Groq API key.
+- Tavily API key if web search is required.
 
-### 1. Backend
+## Backend Setup
+
+From the project root:
+
+```bash
+cd backend
+```
+
+Install `uv` if it is not already installed:
+
+```bash
+pip install uv
+```
+
+Alternative installers are available in the official uv documentation: https://docs.astral.sh/uv/getting-started/installation/
+
+Create your environment file from the example:
+
+```bash
+cp .env.example .env
+```
+
+On Windows PowerShell, use:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Update `.env` with your keys:
+
+```env
+GROQ_API_KEY=your_groq_api_key_here
+GROQ_MODEL=qwen/qwen3-32b
+FRONTEND_ORIGIN=http://localhost:5173
+TAVILY_API_KEY=your_tavily_api_key
+```
+
+Install backend dependencies:
+
+```bash
+uv sync
+```
+
+Start the backend API:
+
+```bash
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+Useful backend URLs:
+
+- API docs: http://localhost:8000/docs
+- Health check: http://localhost:8000/health
+
+## Frontend Setup
+
+Open a second terminal from the project root:
+
+```bash
+cd frontend
+npm install
+```
+
+Create or update `frontend/.env`:
+
+```env
+VITE_API_URL=http://127.0.0.1:8000
+```
+
+Start the frontend:
+
+```bash
+npm run dev
+```
+
+Open the app at http://localhost:5173.
+
+## Common Development Commands
+
+Backend:
 
 ```bash
 cd backend
 uv sync
-uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
-Swagger UI: http://localhost:8000/docs
-
-### 2. Frontend
+Frontend:
 
 ```bash
 cd frontend
 npm run dev
+npm run build
+npm run lint
 ```
 
-App: http://localhost:5173
-
----
-
-## Workflow
-
-```
-INTAKE → RESEARCH → STRUCTURE → DRAFT → REVIEW → EXPORT
-```
-
-1. **Intake** — parse brief, rubric, word count from message + uploads
-2. **Research** — extract themes from PDFs/CSVs using Groq
-3. **Structure** — propose outline aligned to rubric weightings
-4. **Draft** — generate full content at appropriate academic level
-5. **Review** — rubric alignment check; auto-revise if below threshold
-6. **Export** — produce `.docx` + `.pptx`, available for download
-
----
-
-## API Endpoints
+## API Overview
 
 | Method | Path | Description |
-|---|---|---|
-| `POST` | `/api/chat` | Send message, stream SSE response |
-| `POST` | `/api/upload` | Upload PDF / DOCX / CSV / image |
-| `GET` | `/api/export/{session_id}/docx` | Download Word doc |
-| `GET` | `/api/export/{session_id}/pptx` | Download slide deck |
-| `GET` | `/health` | Health check |
+| --- | --- | --- |
+| `GET` | `/health` | Check API health and configured model status. |
+| `POST` | `/api/chat` | Send a chat message and receive a streamed response. |
+| `POST` | `/api/upload` | Upload assignment resources for a session. |
+| `DELETE` | `/api/upload` | Remove an uploaded resource from a session. |
+| `GET` | `/api/upload/file` | Preview an uploaded resource. |
+| `GET` | `/api/export/{session_id}/{fmt}` | Download generated `docx` or `pptx` output. |
 
----
+## Project Structure
 
-## Environment Variables
+```text
+Hackthletes/
+  backend/
+    app/
+      agent/       # LangGraph workflow and nodes
+      models/      # API schemas
+      routes/      # FastAPI routes
+      services/    # parsing, search, and export services
+      utils/       # config, LLM, logging helpers
+    pyproject.toml
+    uv.lock
+  frontend/
+    src/
+    package.json
+```
 
-**Backend** (`.env`):
-```
-GROQ_API_KEY=your_key_here
-GROQ_MODEL=llama3-70b-8192
-FRONTEND_ORIGIN=http://localhost:5173
-```
+## Notes
 
-**Frontend** (`.env`):
-```
-VITE_API_URL=http://localhost:8000
-```
+- Keep backend secrets in `backend/.env`; do not commit real API keys.
+- The frontend reads the API URL from `VITE_API_URL`.
+- The backend allows the frontend origin configured through `FRONTEND_ORIGIN`.

@@ -25,7 +25,6 @@ def build_pptx(outline: str, output_path: str, draft: str = "") -> None:
     prs.slide_height = Inches(7.5)
     blank_layout = prs.slide_layouts[6]
 
-    # Strip Qwen <think> blocks (both closed and unclosed)
     outline = re.sub(r"<think>[\s\S]*?<\/think>", "", outline, flags=re.IGNORECASE)
     outline = re.sub(r"<think>[\s\S]*$", "", outline, flags=re.IGNORECASE).strip()
     draft = re.sub(r"<think>[\s\S]*?<\/think>", "", draft, flags=re.IGNORECASE)

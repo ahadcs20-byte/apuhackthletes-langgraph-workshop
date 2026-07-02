@@ -21,11 +21,10 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Prefix the frontend sends when user clicks a choice button
+
 CHOICE_PREFIX = "__choice__:"
 
 def _sse(text: str) -> str:
-    # Safely JSON encode the chunk so the frontend can receive newlines natively
     return f"data: {json.dumps(text)}\n\n"
 
 def _sse_choice(choice: dict) -> str:
@@ -552,7 +551,7 @@ async def _handle_assignment_start(req: ChatRequest, session: dict, uploads: lis
         yield _sse(fallback)
 
     draft_text = "".join(full_draft)
-    # Strip any closed or unclosed think blocks from draft text before saving/memory extraction
+
     draft_text_clean = strip_think_blocks(draft_text)
     state["draft_text"] = draft_text_clean
     _schedule_memory_extraction(req.session_id, req.message, draft_text_clean, model_name)
@@ -590,13 +589,11 @@ async def _handle_choice(req: ChatRequest, session: dict, uploads: list, model_n
     logger.info(f"Handling choice selection for session: {req.session_id}")
     loop = asyncio.get_event_loop()
 
-    # Parse the choice: __choice__:<id>:<value>
     raw = req.message[len(CHOICE_PREFIX):]
     parts = raw.split(":", 1)
     choice_id = parts[0] if parts else ""
     choice_value = parts[1] if len(parts) > 1 else ""
 
-    # Log the choice as a user message (display-friendly)
     add_message(req.session_id, "user", f"[Choice: {choice_value}]")
 
     phase, wf = load_workflow_state(req.session_id)
@@ -684,7 +681,6 @@ async def _handle_choice(req: ChatRequest, session: dict, uploads: list, model_n
             else:
                 search_query = brief[:150] if brief else "academic research"
 
-            # Clean up generic doc-generation verbs to get a meaningful topic
             for strip_phrase in ("generate a doc on", "gen doc", "generate doc on", "write a doc on", "about"):
                 if strip_phrase in search_query.lower():
                     clean = search_query.lower().replace(strip_phrase, "").strip()
@@ -801,7 +797,6 @@ async def _handle_choice(req: ChatRequest, session: dict, uploads: list, model_n
                             interrupted_for_search = True
                             break
                     else:
-                        # Safe flush if no partial search tag
                         if not chunk_buffer.endswith("<") and "<" not in chunk_buffer[-8:]:
                             full_content.append(chunk_buffer)
                             yield _sse(chunk_buffer)
